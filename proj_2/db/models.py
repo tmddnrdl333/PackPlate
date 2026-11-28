@@ -3,7 +3,8 @@
 Single writer per table (proj_1b report, Figure 1):
     ingestion/  writes locations, hours_days, menus, menu_items, nutrition, ingest_runs,
                 label_reviews
-    backend/    reads those; writes only crowd_reports
+    backend/    reads those; writes only crowd_reports, and (Project 3, M1)
+                group_sessions and group_members
 
 Unknown stays unknown: a NULL nutrient or a missing label means "not published",
 never zero or safe.
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -273,3 +275,58 @@ class LabelReview(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_by: Mapped[str | None] = mapped_column(String(100))
     reason: Mapped[str | None] = mapped_column(Text)
+
+
+class GroupSession(Base):
+    """A shared group, joined by its short code (Project 3, M1). Writer: backend.
+
+    No accounts and no cleanup job: the API treats a session past expires_at as
+    gone (404), and the row simply stays until someone deletes it.
+    """
+
+    __tablename__ = "group_sessions"
+    __table_args__ = (
+        CheckConstraint("expires_at > created_at", name="ck_group_sessions_expiry"),
+    )
+
+    code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    members: Mapped[list["GroupMember"]] = relationship(
+        back_populates="session",
+        order_by="GroupMember.id",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class GroupMember(Base):
+    """One person in a group session (Project 3, M1). Writer: backend.
+
+    Stores only a nickname and the person's restrictions, in the same shape as
+    a filter profile. The member token itself stays in that person's browser;
+    only its sha256 is kept here, so the table can't be used to edit anyone.
+    """
+
+    __tablename__ = "group_members"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_code", "nickname", name="uq_group_members_session_nickname"
+        ),
+        UniqueConstraint("token_hash", name="uq_group_members_token_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_code: Mapped[str] = mapped_column(
+        ForeignKey("group_sessions.code", ondelete="CASCADE"), index=True
+    )
+    nickname: Mapped[str] = mapped_column(String(50))
+    # {"avoid": [...], "diets": [...], "min_protein_g": ..., "max_calories": ...,
+    #  "max_sodium_mg": ...}, checked against schemas/filters.py Profile on save
+    restrictions: Mapped[dict] = mapped_column(JSONB, default=dict)
+    token_hash: Mapped[str] = mapped_column(String(64))  # sha256 hex of the token
+
+    session: Mapped[GroupSession] = relationship(back_populates="members")
