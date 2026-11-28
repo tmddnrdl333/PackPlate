@@ -21,10 +21,10 @@ import {
   type SessionMember,
 } from "@/lib/groupSessions";
 import { useHydrated, useSavedProfile } from "@/lib/profileStore";
-import type { GroupLocation, Profile } from "@/lib/types";
+import type { Profile } from "@/lib/types";
 import { useGroupMembership } from "@/lib/useGroupMembership";
 import { useGroupSession } from "@/lib/useGroupSession";
-import { StatusPill } from "./Badges";
+import { ResultCard } from "./GroupBuilder";
 import { ProfileFields } from "./ProfileFields";
 import { StateMessage } from "./StateMessage";
 
@@ -345,47 +345,6 @@ function MemberList({
   );
 }
 
-function ResultCard({ location }: { location: GroupLocation }) {
-  const when =
-    location.is_open === true && location.closes_at
-      ? `Closes at ${formatTime(location.closes_at)}`
-      : location.is_open === false
-        ? location.opens_next_at
-          ? `Opens again at ${formatTime(location.opens_next_at)}`
-          : "Not open again today"
-        : null;
-  return (
-    <li
-      className={`panel result-card ${location.everyone_fits ? "result-everyone" : "result-left-out"}`}
-    >
-      <div className="location-row-head">
-        <span className="location-name">{location.name}</span>
-        <StatusPill isOpen={location.is_open} />
-      </div>
-      {when ? <p className="meta">{when}</p> : null}
-      {location.items_checked === 0 ? (
-        <p className="banner banner-warn">
-          No menu is loaded for today, so nobody can be matched here.
-        </p>
-      ) : (
-        <ul className="count-list">
-          {location.profiles.map((counts, index) => (
-            <li key={index}>
-              <strong>{counts.name}</strong>
-              {": "}
-              {counts.fits} fit · {counts.incomplete} need a check ·{" "}
-              {counts.conflicts} don’t fit
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="row-links">
-        <Link href={`/menus?location=${location.id}`}>View menu</Link>
-      </div>
-    </li>
-  );
-}
-
 function Results({ session }: { session: GroupSessionView }) {
   if (session.members.length === 0) {
     return (
@@ -394,6 +353,7 @@ function Results({ session }: { session: GroupSessionView }) {
   }
   const everyone = session.results.filter((r) => r.everyone_fits);
   const others = session.results.filter((r) => !r.everyone_fits);
+  const labels = session.members.map((m) => m.nickname);
   return (
     <section
       aria-live="polite"
@@ -411,7 +371,12 @@ function Results({ session }: { session: GroupSessionView }) {
         ) : (
           <ul className="stack">
             {everyone.map((location) => (
-              <ResultCard key={location.id} location={location} />
+              <ResultCard
+                key={location.id}
+                location={location}
+                labels={labels}
+                meters={undefined}
+              />
             ))}
           </ul>
         )}
@@ -419,11 +384,17 @@ function Results({ session }: { session: GroupSessionView }) {
       {others.length > 0 ? (
         <div>
           <h2 className="section-title">
-            Someone is left out <span className="count">({others.length})</span>
+            Not everyone can eat here{" "}
+            <span className="count">({others.length})</span>
           </h2>
           <ul className="stack">
             {others.map((location) => (
-              <ResultCard key={location.id} location={location} />
+              <ResultCard
+                key={location.id}
+                location={location}
+                labels={labels}
+                meters={undefined}
+              />
             ))}
           </ul>
         </div>
