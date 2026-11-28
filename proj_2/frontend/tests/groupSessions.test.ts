@@ -17,9 +17,11 @@ import {
   ResponseOrder,
   saveMembership,
   shouldPoll,
+  splitResults,
   toRestrictions,
   type GroupSessionView,
 } from "../src/lib/groupSessions.ts";
+import type { GroupLocation } from "../src/lib/types.ts";
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -318,4 +320,81 @@ test("a skipped response does not block later ones", () => {
   assert.ok(order.accept(first));
   assert.ok(order.accept(third)); // second never came back
   assert.ok(!order.accept(second));
+});
+
+// Results order (M3 distance sort)
+
+function location(id: number, everyone_fits: boolean): GroupLocation {
+  return {
+    id,
+    name: `Location ${id}`,
+    is_open: true,
+    closes_at: null,
+    opens_next_at: null,
+    items_checked: 1,
+    everyone_fits,
+    profiles: [],
+  };
+}
+
+// Server order: everyone-fits first (1, 2, 3), then the rest (4, 5, 6).
+const SERVER_ORDER = [
+  location(1, true),
+  location(2, true),
+  location(3, true),
+  location(4, false),
+  location(5, false),
+  location(6, false),
+];
+const ids = (list: GroupLocation[]) => list.map((l) => l.id);
+
+test("without distances the server's ranking is kept", () => {
+  const { everyone, others } = splitResults(SERVER_ORDER, new Map());
+  assert.deepEqual(ids(everyone), [1, 2, 3]);
+  assert.deepEqual(ids(others), [4, 5, 6]);
+});
+
+test("with distances each list is sorted nearest first", () => {
+  const distances = new Map([
+    [1, 900],
+    [2, 100],
+    [3, 500],
+    [4, 50], // nearest overall, but not everyone fits
+    [5, 700],
+    [6, 300],
+  ]);
+  const { everyone, others } = splitResults(SERVER_ORDER, distances);
+  assert.deepEqual(ids(everyone), [2, 3, 1]);
+  assert.deepEqual(ids(others), [4, 6, 5]);
+});
+
+test("locations without coordinates go last, in server order", () => {
+  const distances = new Map([
+    [3, 200],
+    [5, 100],
+  ]);
+  const { everyone, others } = splitResults(SERVER_ORDER, distances);
+  assert.deepEqual(ids(everyone), [3, 1, 2]);
+  assert.deepEqual(ids(others), [5, 4, 6]);
+});
+
+test("sorting never moves a location between the lists", () => {
+  const distances = new Map(SERVER_ORDER.map((l) => [l.id, 1000 - l.id]));
+  const { everyone, others } = splitResults(SERVER_ORDER, distances);
+  assert.ok(everyone.every((l) => l.everyone_fits));
+  assert.ok(others.every((l) => !l.everyone_fits));
+  assert.equal(everyone.length + others.length, SERVER_ORDER.length);
+});
+
+test("the server's results are not changed", () => {
+  const before = ids(SERVER_ORDER);
+  splitResults(SERVER_ORDER, new Map([[6, 1]]));
+  assert.deepEqual(ids(SERVER_ORDER), before);
+});
+
+test("no results, no lists", () => {
+  assert.deepEqual(splitResults([], new Map([[1, 10]])), {
+    everyone: [],
+    others: [],
+  });
 });

@@ -16,6 +16,7 @@ import {
   isFull,
   isValidCode,
   profileFromMember,
+  splitResults,
   toRestrictions,
   type GroupSessionView,
   type SessionMember,
@@ -24,6 +25,7 @@ import { useHydrated, useSavedProfile } from "@/lib/profileStore";
 import type { Profile } from "@/lib/types";
 import { useGroupMembership } from "@/lib/useGroupMembership";
 import { useGroupSession } from "@/lib/useGroupSession";
+import { DistanceSort, useDistanceSort } from "./DistanceSort";
 import { ResultCard } from "./GroupBuilder";
 import { ProfileFields } from "./ProfileFields";
 import { StateMessage } from "./StateMessage";
@@ -346,13 +348,18 @@ function MemberList({
 }
 
 function Results({ session }: { session: GroupSessionView }) {
+  // M3's walking-distance sort, as on Eat as a Group. It survives polling:
+  // the user's position and the location list are kept in the hook.
+  const distance = useDistanceSort();
   if (session.members.length === 0) {
     return (
       <p className="help">Results appear here as soon as someone joins.</p>
     );
   }
-  const everyone = session.results.filter((r) => r.everyone_fits);
-  const others = session.results.filter((r) => !r.everyone_fits);
+  const { everyone, others } = splitResults(
+    session.results,
+    distance.distances,
+  );
   const labels = session.members.map((m) => m.nickname);
   return (
     <section
@@ -361,6 +368,7 @@ function Results({ session }: { session: GroupSessionView }) {
       className="page-body"
       style={{ marginTop: 0 }}
     >
+      <DistanceSort controls={distance} />
       <div>
         <h2 id="results-title" className="section-title">
           Everyone can eat here{" "}
@@ -375,7 +383,7 @@ function Results({ session }: { session: GroupSessionView }) {
                 key={location.id}
                 location={location}
                 labels={labels}
-                meters={undefined}
+                meters={distance.distances.get(location.id)}
               />
             ))}
           </ul>
@@ -393,7 +401,7 @@ function Results({ session }: { session: GroupSessionView }) {
                 key={location.id}
                 location={location}
                 labels={labels}
-                meters={undefined}
+                meters={distance.distances.get(location.id)}
               />
             ))}
           </ul>

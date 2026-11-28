@@ -3,6 +3,7 @@
 // The types mirror backend/app/schemas/group_sessions.py. Nothing here touches
 // the network or React, so it runs under `npm test` as is. Imports use the .ts
 // extension (or are type-only) so Node can load this file without Next.
+import { sortByDistance } from "./campusDistance.ts";
 import { ALLERGENS, DIETS, toRequestProfile } from "./diet.ts";
 import type { Allergen, Diet, GroupLocation, Profile } from "./types";
 
@@ -230,4 +231,21 @@ export class ResponseOrder {
     this.applied = id;
     return true;
   }
+}
+
+// --- Results order ----------------------------------------------------------
+
+// The two result lists. Without distances, the server's ranking (open first,
+// then by name) is kept. With distances (M3's walking sort), each list is
+// sorted nearest first and locations without coordinates go last. Sorting
+// never moves a location between the lists.
+export function splitResults(
+  results: readonly GroupLocation[],
+  distances: ReadonlyMap<number, number>,
+): { everyone: GroupLocation[]; others: GroupLocation[] } {
+  const ordered = sortByDistance(results, (r) => r.id, distances);
+  return {
+    everyone: ordered.filter((r) => r.everyone_fits),
+    others: ordered.filter((r) => !r.everyone_fits),
+  };
 }
