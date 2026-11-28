@@ -1,0 +1,232 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  CODE_ALPHABET,
+  CODE_LENGTH,
+  currentMember,
+  forgetMembership,
+  groupPath,
+  isGone,
+  isValidCode,
+  loadMembership,
+  normalizeCode,
+  profileFromMember,
+  saveMembership,
+  shouldPoll,
+  toRestrictions,
+  type GroupSessionView,
+} from "../src/lib/groupSessions.ts";
+
+function memoryStorage() {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  };
+}
+
+const blockedStorage = {
+  getItem: () => {
+    throw new Error("SecurityError");
+  },
+  setItem: () => {
+    throw new Error("QuotaExceededError");
+  },
+  removeItem: () => {
+    throw new Error("SecurityError");
+  },
+};
+
+const NO_RESTRICTIONS = {
+  avoid: [],
+  diets: [],
+  min_protein_g: null,
+  max_calories: null,
+  max_sodium_mg: null,
+};
+
+function session(memberIds: number[]): GroupSessionView {
+  return {
+    code: "K7MP3Q",
+    created_at: "2026-11-28T12:00:00Z",
+    expires_at: "2026-11-29T12:00:00Z",
+    max_members: 10,
+    members: memberIds.map((id) => ({
+      id,
+      nickname: `Person ${id}`,
+      restrictions: NO_RESTRICTIONS,
+    })),
+    results: [],
+  };
+}
+
+// Codes
+
+test("the code alphabet matches the backend and has no look-alikes", () => {
+  assert.equal(CODE_ALPHABET, "ABCDEFGHJKMNPQRSTUVWXYZ23456789");
+  assert.equal(CODE_LENGTH, 6);
+  for (const lookAlike of "0O1IL") {
+    assert.ok(!CODE_ALPHABET.includes(lookAlike), lookAlike);
+  }
+});
+
+for (const [typed, expected] of [
+  ["k7mp3q", "K7MP3Q"],
+  [" K7MP3Q ", "K7MP3Q"],
+  ["k7m-p3q", "K7MP3Q"],
+  ["K7M P3Q\n", "K7MP3Q"],
+]) {
+  test(`normalizes the typed code ${JSON.stringify(typed)}`, () => {
+    assert.equal(normalizeCode(typed), expected);
+  });
+}
+
+test("valid codes are 6 characters from the alphabet", () => {
+  assert.ok(isValidCode("K7MP3Q"));
+  assert.ok(!isValidCode("K7MP3"));
+  assert.ok(!isValidCode("K7MP3QQ"));
+  assert.ok(!isValidCode("K7MP3O")); // O is a look-alike, never issued
+  assert.ok(!isValidCode("k7mp3q")); // normalize first
+  assert.ok(!isValidCode(""));
+});
+
+test("group paths are URL-safe", () => {
+  assert.equal(groupPath("K7MP3Q"), "/group/K7MP3Q");
+  assert.equal(groupPath("A/B?C"), "/group/A%2FB%3FC");
+});
+
+// Restrictions
+
+test("restrictions always carry the full form and never a name", () => {
+  assert.deepEqual(
+    toRestrictions({ name: "Sam", avoid: ["nuts"], diets: [] }),
+    { ...NO_RESTRICTIONS, avoid: ["nuts"] },
+  );
+  const full = toRestrictions({
+    name: "",
+    avoid: ["dairy", "egg"],
+    diets: ["vegan"],
+    min_protein_g: 30,
+    max_calories: 800,
+    max_sodium_mg: 1500,
+  });
+  assert.deepEqual(full, {
+    avoid: ["dairy", "egg"],
+    diets: ["vegan"],
+    min_protein_g: 30,
+    max_calories: 800,
+    max_sodium_mg: 1500,
+  });
+  assert.ok(!("name" in full));
+});
+
+test("cleared goals are sent as null, so the server clears them too", () => {
+  const cleared = toRestrictions({
+    avoid: [],
+    diets: [],
+    min_protein_g: undefined,
+    max_calories: null,
+  });
+  assert.deepEqual(cleared, NO_RESTRICTIONS);
+  assert.deepEqual(Object.keys(cleared).sort(), [
+    "avoid",
+    "diets",
+    "max_calories",
+    "max_sodium_mg",
+    "min_protein_g",
+  ]);
+});
+
+test("restrictions do not share arrays with the form", () => {
+  const profile = { avoid: ["nuts" as const], diets: [] };
+  const restrictions = toRestrictions(profile);
+  restrictions.avoid.push("soy");
+  assert.deepEqual(profile.avoid, ["nuts"]);
+});
+
+test("a member prefills the edit form with their nickname and restrictions", () => {
+  const restrictions = { ...NO_RESTRICTIONS, diets: ["halal" as const] };
+  const profile = profileFromMember({ id: 3, nickname: "Sam", restrictions });
+  assert.deepEqual(profile, { name: "Sam", ...restrictions });
+  assert.deepEqual(toRestrictions(profile), restrictions);
+});
+
+// Membership storage
+
+test("membership round-trips, keyed by the normalized code", () => {
+  const storage = memoryStorage();
+  assert.ok(saveMembership(storage, "k7mp3q", { id: 4, token: "abc" }));
+  assert.deepEqual(loadMembership(storage, "K7MP3Q"), { id: 4, token: "abc" });
+  assert.deepEqual([...storage.data.keys()], ["packplate.group.K7MP3Q.v1"]);
+});
+
+test("each group keeps its own membership", () => {
+  const storage = memoryStorage();
+  saveMembership(storage, "AAAAAA", { id: 1, token: "a" });
+  saveMembership(storage, "BBBBBB", { id: 2, token: "b" });
+  assert.deepEqual(loadMembership(storage, "AAAAAA"), { id: 1, token: "a" });
+  assert.deepEqual(loadMembership(storage, "BBBBBB"), { id: 2, token: "b" });
+  forgetMembership(storage, "AAAAAA");
+  assert.equal(loadMembership(storage, "AAAAAA"), null);
+  assert.deepEqual(loadMembership(storage, "BBBBBB"), { id: 2, token: "b" });
+});
+
+test("not joined yet", () => {
+  assert.equal(loadMembership(memoryStorage(), "K7MP3Q"), null);
+});
+
+for (const raw of [
+  "not json",
+  "null",
+  "[]",
+  '"abc"',
+  '{"id": 4}',
+  '{"token": "abc"}',
+  '{"id": "4", "token": "abc"}',
+  '{"id": 0, "token": "abc"}',
+  '{"id": 1.5, "token": "abc"}',
+  '{"id": 4, "token": ""}',
+  '{"id": 4, "token": 7}',
+]) {
+  test(`malformed stored membership ${raw} counts as not joined`, () => {
+    const storage = memoryStorage();
+    storage.setItem("packplate.group.K7MP3Q.v1", raw);
+    assert.equal(loadMembership(storage, "K7MP3Q"), null);
+  });
+}
+
+test("blocked or missing storage never throws", () => {
+  for (const storage of [blockedStorage, null]) {
+    assert.equal(
+      saveMembership(storage, "K7MP3Q", { id: 1, token: "t" }),
+      false,
+    );
+    assert.equal(loadMembership(storage, "K7MP3Q"), null);
+    assert.doesNotThrow(() => forgetMembership(storage, "K7MP3Q"));
+  }
+});
+
+test("the saved member is found only while still in the group", () => {
+  const membership = { id: 2, token: "t" };
+  assert.equal(currentMember(session([1, 2, 3]), membership)?.id, 2);
+  assert.equal(currentMember(session([1, 3]), membership), null);
+  assert.equal(currentMember(session([1, 2]), null), null);
+});
+
+// Polling
+
+test("polls only while visible and the group still exists", () => {
+  assert.equal(shouldPoll({ hidden: false, gone: false }), true);
+  assert.equal(shouldPoll({ hidden: true, gone: false }), false);
+  assert.equal(shouldPoll({ hidden: false, gone: true }), false);
+  assert.equal(shouldPoll({ hidden: true, gone: true }), false);
+});
+
+test("only a 404 means the group is gone", () => {
+  assert.ok(isGone(404));
+  for (const status of [0, 403, 409, 422, 500, 503]) {
+    assert.ok(!isGone(status), String(status));
+  }
+});
