@@ -10,6 +10,7 @@ import {
   isValidCode,
   loadMembership,
   normalizeCode,
+  parseCodeInput,
   profileFromMember,
   saveMembership,
   shouldPoll,
@@ -90,6 +91,17 @@ test("valid codes are 6 characters from the alphabet", () => {
   assert.ok(!isValidCode("K7MP3O")); // O is a look-alike, never issued
   assert.ok(!isValidCode("k7mp3q")); // normalize first
   assert.ok(!isValidCode(""));
+});
+
+test("a typed code opens only if it is a real code shape", () => {
+  assert.deepEqual(parseCodeInput(" k7m-p3q "), { code: "K7MP3Q" });
+  assert.deepEqual(parseCodeInput(""), { error: "Enter the group’s code." });
+  assert.deepEqual(parseCodeInput("   "), { error: "Enter the group’s code." });
+  for (const bad of ["K7MP3", "K7MP3QQ", "K7MP3O", "K7/P3Q"]) {
+    const result = parseCodeInput(bad);
+    assert.ok("error" in result, bad);
+    assert.match(result.error, /6 letters and numbers/);
+  }
 });
 
 test("group paths are URL-safe", () => {

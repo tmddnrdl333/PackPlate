@@ -58,6 +58,18 @@ export function isValidCode(code: string): boolean {
   );
 }
 
+// What someone typed into "Have a code?": the code to open, or why not.
+export function parseCodeInput(
+  input: string,
+): { code: string } | { error: string } {
+  const code = normalizeCode(input);
+  if (code.length === 0) return { error: "Enter the group’s code." };
+  if (isValidCode(code)) return { code };
+  return {
+    error: `Group codes are ${CODE_LENGTH} letters and numbers, like K7MP3Q.`,
+  };
+}
+
 export function groupPath(code: string): string {
   return `/group/${encodeURIComponent(code)}`;
 }
