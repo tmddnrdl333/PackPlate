@@ -3,7 +3,7 @@
 // The types mirror backend/app/schemas/group_sessions.py. Nothing here touches
 // the network or React, so it runs under `npm test` as is. Imports use the .ts
 // extension (or are type-only) so Node can load this file without Next.
-import { toRequestProfile } from "./diet.ts";
+import { ALLERGENS, DIETS, toRequestProfile } from "./diet.ts";
 import type { Allergen, Diet, GroupLocation, Profile } from "./types";
 
 // schemas/group_sessions.py
@@ -181,4 +181,53 @@ export function shouldPoll(state: { hidden: boolean; gone: boolean }): boolean {
 // 404 from GET means the group is unknown or expired: stop polling for good.
 export function isGone(status: number): boolean {
   return status === 404;
+}
+
+// --- Display ----------------------------------------------------------------
+
+const ALLERGEN_LABELS: Record<Allergen, string> = Object.fromEntries(
+  ALLERGENS.map((a) => [a.key, a.label]),
+) as Record<Allergen, string>;
+const DIET_LABELS: Record<Diet, string> = Object.fromEntries(
+  DIETS.map((d) => [d.key, d.label]),
+) as Record<Diet, string>;
+
+// One line for the member list, e.g. "Avoids nuts, dairy · Vegan · 30 g+ protein".
+export function describeRestrictions(r: Restrictions): string {
+  const parts: string[] = [];
+  if (r.avoid.length > 0) {
+    parts.push(
+      `Avoids ${r.avoid.map((a) => ALLERGEN_LABELS[a].toLowerCase()).join(", ")}`,
+    );
+  }
+  parts.push(...r.diets.map((d) => DIET_LABELS[d]));
+  if (r.min_protein_g != null) parts.push(`${r.min_protein_g} g+ protein`);
+  if (r.max_calories != null) parts.push(`under ${r.max_calories} cal`);
+  if (r.max_sodium_mg != null) parts.push(`under ${r.max_sodium_mg} mg sodium`);
+  return parts.length > 0 ? parts.join(" · ") : "No restrictions";
+}
+
+export function isFull(session: GroupSessionView): boolean {
+  return session.members.length >= session.max_members;
+}
+
+// --- Responses arriving out of order ----------------------------------------
+
+// Polls and saves overlap: a poll sent before a save can come back after it.
+// Number each request with next(); apply a response only if accept() says so,
+// which is false for anything older than the last response applied.
+export class ResponseOrder {
+  private sent = 0;
+  private applied = 0;
+
+  next(): number {
+    this.sent += 1;
+    return this.sent;
+  }
+
+  accept(id: number): boolean {
+    if (id < this.applied) return false;
+    this.applied = id;
+    return true;
+  }
 }

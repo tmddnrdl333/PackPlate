@@ -4,14 +4,17 @@ import {
   CODE_ALPHABET,
   CODE_LENGTH,
   currentMember,
+  describeRestrictions,
   forgetMembership,
   groupPath,
+  isFull,
   isGone,
   isValidCode,
   loadMembership,
   normalizeCode,
   parseCodeInput,
   profileFromMember,
+  ResponseOrder,
   saveMembership,
   shouldPoll,
   toRestrictions,
@@ -241,4 +244,78 @@ test("only a 404 means the group is gone", () => {
   for (const status of [0, 403, 409, 422, 500, 503]) {
     assert.ok(!isGone(status), String(status));
   }
+});
+
+// Display
+
+test("describes restrictions in one line, in a fixed order", () => {
+  assert.equal(describeRestrictions(NO_RESTRICTIONS), "No restrictions");
+  assert.equal(
+    describeRestrictions({
+      avoid: ["nuts", "dairy"],
+      diets: ["vegan", "halal"],
+      min_protein_g: 30,
+      max_calories: 800,
+      max_sodium_mg: 1500,
+    }),
+    "Avoids nuts, dairy · Vegan · Halal · 30 g+ protein · under 800 cal · under 1500 mg sodium",
+  );
+  assert.equal(
+    describeRestrictions({ ...NO_RESTRICTIONS, max_calories: 0 }),
+    "under 0 cal", // 0 is a real limit, not "no limit"
+  );
+});
+
+test("every allergen and diet has a label", () => {
+  const all = describeRestrictions({
+    ...NO_RESTRICTIONS,
+    avoid: [
+      "dairy",
+      "egg",
+      "gluten",
+      "nuts",
+      "pork",
+      "seafood",
+      "sesame",
+      "soy",
+    ],
+    diets: ["halal", "vegan", "vegetarian"],
+  });
+  assert.ok(!all.includes("undefined"), all);
+});
+
+test("a group is full at max_members", () => {
+  const nine = session([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(isFull(nine), false);
+  assert.equal(isFull(session([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])), true);
+  assert.equal(isFull({ ...nine, max_members: 9 }), true);
+});
+
+// Out-of-order responses
+
+test("a response older than the last one applied is dropped", () => {
+  const order = new ResponseOrder();
+  const poll = order.next();
+  const afterSave = order.next();
+  assert.ok(order.accept(afterSave)); // the newer one lands first
+  assert.ok(!order.accept(poll)); // the older poll must not overwrite it
+});
+
+test("responses in order are all applied", () => {
+  const order = new ResponseOrder();
+  const ids = [order.next(), order.next(), order.next()];
+  assert.deepEqual(
+    ids.map((id) => order.accept(id)),
+    [true, true, true],
+  );
+});
+
+test("a skipped response does not block later ones", () => {
+  const order = new ResponseOrder();
+  const first = order.next();
+  const second = order.next();
+  const third = order.next();
+  assert.ok(order.accept(first));
+  assert.ok(order.accept(third)); // second never came back
+  assert.ok(!order.accept(second));
 });
