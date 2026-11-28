@@ -4,15 +4,16 @@ A member's restrictions are PackPlate's own filter Profile (schemas/filters.py),
 so the same rules apply: unknown fields, allergens, or diets are rejected (422),
 never ignored. The person's name comes from the nickname, not the profile.
 
-Responses list members by nickname only. Each person's restrictions go to the
-server once and come back to nobody, matching the privacy note in the plan.
+Everyone with the code sees each member's nickname and restrictions: only the
+group has the code, and the session expires after 24 hours. Responses never
+include member tokens or their hashes, apart from your own token, once, on join.
 """
 
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.filters import Profile
+from app.schemas.filters import Allergen, Diet, Profile
 
 
 def _no_profile_name(restrictions: Profile) -> Profile:
@@ -58,11 +59,22 @@ class MemberJoined(BaseModel):
     token: str
 
 
+class Restrictions(BaseModel):
+    """A member's restrictions as returned: their filter Profile without a name."""
+
+    avoid: list[Allergen]
+    diets: list[Diet]
+    min_protein_g: float | None
+    max_calories: float | None
+    max_sodium_mg: float | None
+
+
 class SessionMember(BaseModel):
     """One person in a session, as everyone in it sees them."""
 
     id: int
     nickname: str
+    restrictions: Restrictions
 
 
 class GroupSessionView(BaseModel):

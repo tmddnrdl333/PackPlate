@@ -16,6 +16,7 @@ Every endpoint and data model of the PackPlate API, read from the API's own Open
 - [`POST /planner/day`](#post-plannerday)
 - [`POST /group-sessions`](#post-group-sessions)
 - [`POST /group-sessions/{code}/members`](#post-group-sessionscodemembers)
+- [`POST /group-sessions/{code}/members/{member_id}/restrictions`](#post-group-sessionscodemembersmember_idrestrictions)
 - [`GET /group-sessions/{code}`](#get-group-sessionscode)
 - [`GET /health`](#get-health)
 
@@ -171,9 +172,30 @@ change these restrictions later, and is never shown again.
 | 201 Successful Response | [MemberJoined](#memberjoined) |
 | 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
 
+### `POST /group-sessions/{code}/members/{member_id}/restrictions`
+
+Replace your restrictions. Needs the token you got when you joined.
+
+404 if the group is unknown or expired, or the member isn't in it; 403 if
+the token isn't that member's. Nothing changes unless the token matches.
+
+| Parameter | In | Type | Required | Default |
+|---|---|---|---|---|
+| `code` | path | string | yes |  |
+| `member_id` | path | integer | yes |  |
+
+**Request body:** [UpdateRestrictionsRequest](#updaterestrictionsrequest)
+
+| Response | Body |
+|---|---|
+| 200 Successful Response | [SessionMember](#sessionmember) |
+| 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
+
 ### `GET /group-sessions/{code}`
 
-A group and its members' nicknames, in join order. 404 if unknown or expired.
+A group and its members' nicknames and restrictions, in join order.
+
+404 if unknown or expired. Never includes tokens or token hashes.
 
 | Parameter | In | Type | Required | Default |
 |---|---|---|---|---|
@@ -521,6 +543,18 @@ For one profile at one location: how many items fit, are incomplete, or conflict
 | `incomplete` | integer | yes |
 | `conflicts` | integer | yes |
 
+### Restrictions
+
+A member's restrictions as returned: their filter Profile without a name.
+
+| Field | Type | Required |
+|---|---|---|
+| `avoid` | list of `dairy` / `egg` / `gluten` / `nuts` / `pork` / `seafood` / `sesame` / `soy` | yes |
+| `diets` | list of `halal` / `vegan` / `vegetarian` | yes |
+| `min_protein_g` | number or null | yes |
+| `max_calories` | number or null | yes |
+| `max_sodium_mg` | number or null | yes |
+
 ### SessionCreated
 
 A new session: share the code (or /group/<code>) with the group.
@@ -538,6 +572,16 @@ One person in a session, as everyone in it sees them.
 |---|---|---|
 | `id` | integer | yes |
 | `nickname` | string | yes |
+| `restrictions` | [Restrictions](#restrictions) | yes |
+
+### UpdateRestrictionsRequest
+
+Replace a member's restrictions. The member token proves who is asking.
+
+| Field | Type | Required |
+|---|---|---|
+| `token` | string | yes |
+| `restrictions` | [Profile](#profile) | yes |
 
 ### ValidationError
 

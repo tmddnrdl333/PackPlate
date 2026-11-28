@@ -47,3 +47,9 @@ def add_member(
     db.add(member)
     db.commit()
     return member
+
+
+def set_restrictions(db: Session, member: GroupMember, restrictions: dict) -> None:
+    """Replace a member's restrictions and commit."""
+    member.restrictions = restrictions
+    db.commit()

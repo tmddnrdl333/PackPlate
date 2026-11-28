@@ -4,7 +4,7 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**303 of 303** modules, classes, and functions have a description.
+**306 of 306** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
@@ -184,6 +184,18 @@ Join a group with a nickname and your restrictions.
 is taken (case-insensitive). The token in the response is the only way to
 change these restrictions later, and is never shown again.
 
+### `update_restrictions`
+
+```python
+@router.post('/{code}/members/{member_id}/restrictions', response_model=SessionMember)
+def update_restrictions(code: str, member_id: int, request: UpdateRestrictionsRequest, db: Session=Depends(get_db))
+```
+
+Replace your restrictions. Needs the token you got when you joined.
+
+404 if the group is unknown or expired, or the member isn't in it; 403 if
+the token isn't that member's. Nothing changes unless the token matches.
+
 ### `get_session`
 
 ```python
@@ -191,7 +203,9 @@ change these restrictions later, and is never shown again.
 def get_session(code: str, db: Session=Depends(get_db))
 ```
 
-A group and its members' nicknames, in join order. 404 if unknown or expired.
+A group and its members' nicknames and restrictions, in join order.
+
+404 if unknown or expired. Never includes tokens or token hashes.
 
 ## `app.api.locations`
 
@@ -385,6 +399,14 @@ def add_member(db: Session, session: GroupSession, nickname: str, restrictions: 
 ```
 
 Store a member and commit, which also releases the session lock.
+
+### `set_restrictions`
+
+```python
+def set_restrictions(db: Session, member: GroupMember, restrictions: dict) -> None
+```
+
+Replace a member's restrictions and commit.
 
 ## `app.repositories.ingest_runs`
 
@@ -610,8 +632,9 @@ A member's restrictions are PackPlate's own filter Profile (schemas/filters.py),
 so the same rules apply: unknown fields, allergens, or diets are rejected (422),
 never ignored. The person's name comes from the nickname, not the profile.
 
-Responses list members by nickname only. Each person's restrictions go to the
-server once and come back to nobody, matching the privacy note in the plan.
+Everyone with the code sees each member's nickname and restrictions: only the
+group has the code, and the session expires after 24 hours. Responses never
+include member tokens or their hashes, apart from your own token, once, on join.
 
 ### class `JoinRequest` (BaseModel)
 
@@ -650,6 +673,18 @@ Fields:
 - `nickname: str`
 - `token: str`
 
+### class `Restrictions` (BaseModel)
+
+A member's restrictions as returned: their filter Profile without a name.
+
+Fields:
+
+- `avoid: list[Allergen]`
+- `diets: list[Diet]`
+- `min_protein_g: float | None`
+- `max_calories: float | None`
+- `max_sodium_mg: float | None`
+
 ### class `SessionMember` (BaseModel)
 
 One person in a session, as everyone in it sees them.
@@ -658,6 +693,7 @@ Fields:
 
 - `id: int`
 - `nickname: str`
+- `restrictions: Restrictions`
 
 ### class `GroupSessionView` (BaseModel)
 

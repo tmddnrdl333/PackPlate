@@ -19,9 +19,11 @@ from app.schemas.group_sessions import (
     JoinRequest,
     MemberJoined,
     SessionCreated,
+    SessionMember,
+    UpdateRestrictionsRequest,
 )
 from app.services import group_sessions as service
-from db.models import GroupSession
+from db.models import GroupMember, GroupSession
 
 router = APIRouter(prefix="/group-sessions", tags=["group sessions"])
 
@@ -29,6 +31,8 @@ CODE_ATTEMPTS = 5  # 31^6 codes: a clash is rare, several in a row is a fault
 NOT_FOUND = "This group doesn't exist or has expired."
 FULL = f"This group is full ({service.MAX_MEMBERS} people)."
 NICKNAME_TAKEN = "That nickname is taken."
+NO_SUCH_MEMBER = "That person isn't in this group."
+NOT_YOUR_MEMBER = "You can only change your own restrictions."
 
 
 def _now() -> datetime:
@@ -91,14 +95,51 @@ def join_session(code: str, request: JoinRequest, db: Session = Depends(get_db))
     return {"id": member.id, "nickname": member.nickname, "token": token}
 
 
+def _member_view(member: GroupMember) -> dict:
+    # Rebuilt through their Profile, so stored restrictions are checked on the way out.
+    profile = service.member_profile(member.nickname, member.restrictions)
+    return {
+        "id": member.id,
+        "nickname": member.nickname,
+        "restrictions": service.to_restrictions(profile),
+    }
+
+
+@router.post("/{code}/members/{member_id}/restrictions", response_model=SessionMember)
+def update_restrictions(
+    code: str,
+    member_id: int,
+    request: UpdateRestrictionsRequest,
+    db: Session = Depends(get_db),
+):
+    """Replace your restrictions. Needs the token you got when you joined.
+
+    404 if the group is unknown or expired, or the member isn't in it; 403 if
+    the token isn't that member's. Nothing changes unless the token matches.
+    """
+    session = _live_session(db, code)
+    member = next((m for m in session.members if m.id == member_id), None)
+    if member is None:
+        _fail(db, 404, NO_SUCH_MEMBER)
+    if not service.token_matches(request.token, member.token_hash):
+        _fail(db, 403, NOT_YOUR_MEMBER)
+    sessions_repo.set_restrictions(
+        db, member, service.to_restrictions(request.restrictions)
+    )
+    return _member_view(member)
+
+
 @router.get("/{code}", response_model=GroupSessionView)
 def get_session(code: str, db: Session = Depends(get_db)):
-    """A group and its members' nicknames, in join order. 404 if unknown or expired."""
+    """A group and its members' nicknames and restrictions, in join order.
+
+    404 if unknown or expired. Never includes tokens or token hashes.
+    """
     session = _live_session(db, code)
     return {
         "code": session.code,
         "created_at": session.created_at,
         "expires_at": session.expires_at,
         "max_members": service.MAX_MEMBERS,
-        "members": [{"id": m.id, "nickname": m.nickname} for m in session.members],
+        "members": [_member_view(m) for m in session.members],
     }

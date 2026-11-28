@@ -85,11 +85,24 @@ def test_join_then_get_lists_members_in_join_order(client):
     ]
 
 
-def test_get_shows_nicknames_but_never_restrictions_or_tokens(client):
+def test_get_shows_restrictions_but_never_tokens(client):
     code = _create(client)
-    _join(client, code, "Sam", avoid=["nuts"], diets=["halal"])
-    [member] = client.get(f"/group-sessions/{code}").json()["members"]
-    assert set(member) == {"id", "nickname"}
+    token = _join(client, code, "Sam", avoid=["nuts"], diets=["halal"]).json()["token"]
+    response = client.get(f"/group-sessions/{code}")
+    [member] = response.json()["members"]
+    assert member == {
+        "id": member["id"],
+        "nickname": "Sam",
+        "restrictions": {
+            "avoid": ["nuts"],
+            "diets": ["halal"],
+            "min_protein_g": None,
+            "max_calories": None,
+            "max_sodium_mg": None,
+        },
+    }
+    assert token not in response.text
+    assert service.hash_token(token) not in response.text
 
 
 def test_join_stores_the_restrictions_and_only_a_hash_of_the_token(client, db):
