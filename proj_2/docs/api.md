@@ -193,13 +193,17 @@ the token isn't that member's. Nothing changes unless the token matches.
 
 ### `GET /group-sessions/{code}`
 
-A group and its members' nicknames and restrictions, in join order.
+A group, its members in join order, and where everyone can eat.
 
-404 if unknown or expired. Never includes tokens or token hashes.
+`results` is exactly what POST /filters/group returns for the members'
+profiles (nickname as the name), checked at `at` (default now). It is
+empty until someone joins. `at` never changes whether the group has
+expired. 404 if unknown or expired. Never includes tokens or token hashes.
 
 | Parameter | In | Type | Required | Default |
 |---|---|---|---|---|
 | `code` | path | string | yes |  |
+| `at` | query | string (date-time) or null | no |  |
 
 | Response | Body |
 |---|---|
@@ -312,7 +316,7 @@ One location's answer for a group: is it open, and does everyone have something 
 
 ### GroupSessionView
 
-A session and who is in it, in join order.
+A session, who is in it (join order), and where everyone can eat.
 
 | Field | Type | Required |
 |---|---|---|
@@ -321,6 +325,7 @@ A session and who is in it, in join order.
 | `expires_at` | string (date-time) | yes |
 | `max_members` | integer | yes |
 | `members` | list of [SessionMember](#sessionmember) | yes |
+| `results` | list of [GroupLocation](#grouplocation) | yes |
 
 ### HTTPValidationError
 

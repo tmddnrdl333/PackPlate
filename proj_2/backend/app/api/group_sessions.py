@@ -4,6 +4,9 @@ One person creates a session and shares its code; everyone joins on their own
 phone with a nickname and their own restrictions. There are no accounts: joining
 returns a member token, and only that token can change that member's
 restrictions. A session past its expires_at answers 404, like an unknown code.
+
+The "where can everyone eat" results are PackPlate's own group filter: GET calls
+api/filters.py filter_group with every member's profile, unchanged.
 """
 
 from datetime import UTC, datetime
@@ -12,8 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.filters import filter_group
 from app.deps import get_db
 from app.repositories import group_sessions as sessions_repo
+from app.schemas.filters import FilterRequest
 from app.schemas.group_sessions import (
     GroupSessionView,
     JoinRequest,
@@ -130,16 +135,26 @@ def update_restrictions(
 
 
 @router.get("/{code}", response_model=GroupSessionView)
-def get_session(code: str, db: Session = Depends(get_db)):
-    """A group and its members' nicknames and restrictions, in join order.
+def get_session(code: str, at: datetime | None = None, db: Session = Depends(get_db)):
+    """A group, its members in join order, and where everyone can eat.
 
-    404 if unknown or expired. Never includes tokens or token hashes.
+    `results` is exactly what POST /filters/group returns for the members'
+    profiles (nickname as the name), checked at `at` (default now). It is
+    empty until someone joins. `at` never changes whether the group has
+    expired. 404 if unknown or expired. Never includes tokens or token hashes.
     """
     session = _live_session(db, code)
+    profiles = [
+        service.member_profile(m.nickname, m.restrictions) for m in session.members
+    ]
+    results = (
+        filter_group(FilterRequest(profiles=profiles), at=at, db=db) if profiles else []
+    )
     return {
         "code": session.code,
         "created_at": session.created_at,
         "expires_at": session.expires_at,
         "max_members": service.MAX_MEMBERS,
         "members": [_member_view(m) for m in session.members],
+        "results": results,
     }

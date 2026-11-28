@@ -13,7 +13,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.filters import Allergen, Diet, Profile
+from app.schemas.filters import Allergen, Diet, GroupLocation, Profile
 
 
 def _no_profile_name(restrictions: Profile) -> Profile:
@@ -78,10 +78,11 @@ class SessionMember(BaseModel):
 
 
 class GroupSessionView(BaseModel):
-    """A session and who is in it, in join order."""
+    """A session, who is in it (join order), and where everyone can eat."""
 
     code: str
     created_at: datetime
     expires_at: datetime
     max_members: int
     members: list[SessionMember]
+    results: list[GroupLocation]  # as POST /filters/group; empty with no members

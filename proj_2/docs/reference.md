@@ -162,6 +162,9 @@ phone with a nickname and their own restrictions. There are no accounts: joining
 returns a member token, and only that token can change that member's
 restrictions. A session past its expires_at answers 404, like an unknown code.
 
+The "where can everyone eat" results are PackPlate's own group filter: GET calls
+api/filters.py filter_group with every member's profile, unchanged.
+
 ### `create_session`
 
 ```python
@@ -200,12 +203,15 @@ the token isn't that member's. Nothing changes unless the token matches.
 
 ```python
 @router.get('/{code}', response_model=GroupSessionView)
-def get_session(code: str, db: Session=Depends(get_db))
+def get_session(code: str, at: datetime | None=None, db: Session=Depends(get_db))
 ```
 
-A group and its members' nicknames and restrictions, in join order.
+A group, its members in join order, and where everyone can eat.
 
-404 if unknown or expired. Never includes tokens or token hashes.
+`results` is exactly what POST /filters/group returns for the members'
+profiles (nickname as the name), checked at `at` (default now). It is
+empty until someone joins. `at` never changes whether the group has
+expired. 404 if unknown or expired. Never includes tokens or token hashes.
 
 ## `app.api.locations`
 
@@ -697,7 +703,7 @@ Fields:
 
 ### class `GroupSessionView` (BaseModel)
 
-A session and who is in it, in join order.
+A session, who is in it (join order), and where everyone can eat.
 
 Fields:
 
@@ -706,6 +712,7 @@ Fields:
 - `expires_at: datetime`
 - `max_members: int`
 - `members: list[SessionMember]`
+- `results: list[GroupLocation]`
 
 ## `app.schemas.locations`
 
