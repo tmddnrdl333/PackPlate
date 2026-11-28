@@ -1,0 +1,104 @@
+"""Routes for shared group sessions (Project 3, M1).
+
+One person creates a session and shares its code; everyone joins on their own
+phone with a nickname and their own restrictions. There are no accounts: joining
+returns a member token, and only that token can change that member's
+restrictions. A session past its expires_at answers 404, like an unknown code.
+"""
+
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.deps import get_db
+from app.repositories import group_sessions as sessions_repo
+from app.schemas.group_sessions import (
+    GroupSessionView,
+    JoinRequest,
+    MemberJoined,
+    SessionCreated,
+)
+from app.services import group_sessions as service
+from db.models import GroupSession
+
+router = APIRouter(prefix="/group-sessions", tags=["group sessions"])
+
+CODE_ATTEMPTS = 5  # 31^6 codes: a clash is rare, several in a row is a fault
+NOT_FOUND = "This group doesn't exist or has expired."
+FULL = f"This group is full ({service.MAX_MEMBERS} people)."
+NICKNAME_TAKEN = "That nickname is taken."
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _fail(db: Session, status: int, detail: str):
+    db.rollback()  # ends the transaction, releasing any row lock
+    raise HTTPException(status_code=status, detail=detail)
+
+
+def _live_session(db: Session, code: str, lock: bool = False) -> GroupSession:
+    session = sessions_repo.get_session(db, service.normalize_code(code), lock=lock)
+    if session is None or service.is_expired(session.expires_at, _now()):
+        _fail(db, 404, NOT_FOUND)
+    return session
+
+
+@router.post("", response_model=SessionCreated, status_code=201)
+def create_session(db: Session = Depends(get_db)):
+    """Start a group. Returns its code; the group expires 24 hours from now."""
+    now = _now()
+    for _ in range(CODE_ATTEMPTS):
+        try:
+            session = sessions_repo.add_session(
+                db, service.new_code(), now, service.expires_at(now)
+            )
+        except IntegrityError:
+            db.rollback()  # that code is taken; draw another
+            continue
+        return {"code": session.code, "expires_at": session.expires_at}
+    _fail(db, 503, "Couldn't create a group right now. Try again.")
+
+
+@router.post("/{code}/members", response_model=MemberJoined, status_code=201)
+def join_session(code: str, request: JoinRequest, db: Session = Depends(get_db)):
+    """Join a group with a nickname and your restrictions.
+
+    404 if the group is unknown or expired; 409 if it is full or the nickname
+    is taken (case-insensitive). The token in the response is the only way to
+    change these restrictions later, and is never shown again.
+    """
+    session = _live_session(db, code, lock=True)
+    if len(session.members) >= service.MAX_MEMBERS:
+        _fail(db, 409, FULL)
+    wanted = request.nickname.casefold()
+    if any(m.nickname.casefold() == wanted for m in session.members):
+        _fail(db, 409, NICKNAME_TAKEN)
+    token = service.new_token()
+    try:
+        member = sessions_repo.add_member(
+            db,
+            session,
+            request.nickname,
+            service.to_restrictions(request.restrictions),
+            service.hash_token(token),
+        )
+    except IntegrityError:
+        _fail(db, 409, NICKNAME_TAKEN)
+    return {"id": member.id, "nickname": member.nickname, "token": token}
+
+
+@router.get("/{code}", response_model=GroupSessionView)
+def get_session(code: str, db: Session = Depends(get_db)):
+    """A group and its members' nicknames, in join order. 404 if unknown or expired."""
+    session = _live_session(db, code)
+    return {
+        "code": session.code,
+        "created_at": session.created_at,
+        "expires_at": session.expires_at,
+        "max_members": service.MAX_MEMBERS,
+        "members": [{"id": m.id, "nickname": m.nickname} for m in session.members],
+    }

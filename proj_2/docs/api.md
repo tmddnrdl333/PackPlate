@@ -14,6 +14,9 @@ Every endpoint and data model of the PackPlate API, read from the API's own Open
 - [`POST /filters/group`](#post-filtersgroup)
 - [`POST /crowd/{location_id}`](#post-crowdlocation_id)
 - [`POST /planner/day`](#post-plannerday)
+- [`POST /group-sessions`](#post-group-sessions)
+- [`POST /group-sessions/{code}/members`](#post-group-sessionscodemembers)
+- [`GET /group-sessions/{code}`](#get-group-sessionscode)
 - [`GET /health`](#get-health)
 
 ### `GET /locations`
@@ -141,6 +144,46 @@ location with no menu that day gets a "none" plan).
 | 200 Successful Response | list of [LocationPlan](#locationplan) |
 | 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
 
+### `POST /group-sessions`
+
+Start a group. Returns its code; the group expires 24 hours from now.
+
+| Response | Body |
+|---|---|
+| 201 Successful Response | [SessionCreated](#sessioncreated) |
+
+### `POST /group-sessions/{code}/members`
+
+Join a group with a nickname and your restrictions.
+
+404 if the group is unknown or expired; 409 if it is full or the nickname
+is taken (case-insensitive). The token in the response is the only way to
+change these restrictions later, and is never shown again.
+
+| Parameter | In | Type | Required | Default |
+|---|---|---|---|---|
+| `code` | path | string | yes |  |
+
+**Request body:** [JoinRequest](#joinrequest)
+
+| Response | Body |
+|---|---|
+| 201 Successful Response | [MemberJoined](#memberjoined) |
+| 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
+
+### `GET /group-sessions/{code}`
+
+A group and its members' nicknames, in join order. 404 if unknown or expired.
+
+| Parameter | In | Type | Required | Default |
+|---|---|---|---|---|
+| `code` | path | string | yes |  |
+
+| Response | Body |
+|---|---|
+| 200 Successful Response | [GroupSessionView](#groupsessionview) |
+| 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
+
 ### `GET /health`
 
 Whether the API is up, can reach the database, and has the expected schema.
@@ -245,6 +288,18 @@ One location's answer for a group: is it open, and does everyone have something 
 | `everyone_fits` | boolean | yes |
 | `profiles` | list of [ProfileCounts](#profilecounts) | yes |
 
+### GroupSessionView
+
+A session and who is in it, in join order.
+
+| Field | Type | Required |
+|---|---|---|
+| `code` | string | yes |
+| `created_at` | string (date-time) | yes |
+| `expires_at` | string (date-time) | yes |
+| `max_members` | integer | yes |
+| `members` | list of [SessionMember](#sessionmember) | yes |
+
 ### HTTPValidationError
 
 | Field | Type | Required |
@@ -270,6 +325,15 @@ One item's verdict for one profile, and why it isn't "fits".
 |---|---|---|
 | `verdict` | `fits` / `conflicts` / `incomplete` | yes |
 | `reasons` | list of string | yes |
+
+### JoinRequest
+
+Join a session: a nickname and that person's restrictions.
+
+| Field | Type | Required |
+|---|---|---|
+| `nickname` | string | yes |
+| `restrictions` | [Profile](#profile) | no |
 
 ### LocationDetail
 
@@ -322,6 +386,16 @@ A location with today's hours, whether it's open, and its crowd level.
 | `today` | [HoursDay](#hoursday) | yes |
 | `crowd` | [Crowd](#crowd) | yes |
 | `coordinates` | [Coordinates](#coordinates) or null | no |
+
+### MemberJoined
+
+The new member. `token` is shown once: keep it to edit your restrictions.
+
+| Field | Type | Required |
+|---|---|---|
+| `id` | integer | yes |
+| `nickname` | string | yes |
+| `token` | string | yes |
 
 ### Menu
 
@@ -446,6 +520,24 @@ For one profile at one location: how many items fit, are incomplete, or conflict
 | `fits` | integer | yes |
 | `incomplete` | integer | yes |
 | `conflicts` | integer | yes |
+
+### SessionCreated
+
+A new session: share the code (or /group/<code>) with the group.
+
+| Field | Type | Required |
+|---|---|---|
+| `code` | string | yes |
+| `expires_at` | string (date-time) | yes |
+
+### SessionMember
+
+One person in a session, as everyone in it sees them.
+
+| Field | Type | Required |
+|---|---|---|
+| `id` | integer | yes |
+| `nickname` | string | yes |
 
 ### ValidationError
 

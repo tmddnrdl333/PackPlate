@@ -4,13 +4,14 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**291 of 291** modules, classes, and functions have a description.
+**303 of 303** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
   - [`app.api`](#appapi)
   - [`app.api.crowd`](#appapicrowd)
   - [`app.api.filters`](#appapifilters)
+  - [`app.api.group_sessions`](#appapigroup_sessions)
   - [`app.api.locations`](#appapilocations)
   - [`app.api.meta`](#appapimeta)
   - [`app.api.planner`](#appapiplanner)
@@ -18,6 +19,7 @@ Every public module, class, and function in the Python code, with its signature 
   - [`app.main`](#appmain)
   - [`app.repositories`](#apprepositories)
   - [`app.repositories.crowd_reports`](#apprepositoriescrowd_reports)
+  - [`app.repositories.group_sessions`](#apprepositoriesgroup_sessions)
   - [`app.repositories.ingest_runs`](#apprepositoriesingest_runs)
   - [`app.repositories.label_reviews`](#apprepositorieslabel_reviews)
   - [`app.repositories.locations`](#apprepositorieslocations)
@@ -148,6 +150,48 @@ def filter_group(request: FilterRequest, at: datetime | None=None, db: Session=D
 Every location, ranked for a group: where everyone has something that fits on `at`'s day.
 
 Order: locations where everyone fits first, then those open at `at`, then by name.
+
+## `app.api.group_sessions`
+
+Source: [`backend/app/api/group_sessions.py`](../backend/app/api/group_sessions.py)
+
+Routes for shared group sessions (Project 3, M1).
+
+One person creates a session and shares its code; everyone joins on their own
+phone with a nickname and their own restrictions. There are no accounts: joining
+returns a member token, and only that token can change that member's
+restrictions. A session past its expires_at answers 404, like an unknown code.
+
+### `create_session`
+
+```python
+@router.post('', response_model=SessionCreated, status_code=201)
+def create_session(db: Session=Depends(get_db))
+```
+
+Start a group. Returns its code; the group expires 24 hours from now.
+
+### `join_session`
+
+```python
+@router.post('/{code}/members', response_model=MemberJoined, status_code=201)
+def join_session(code: str, request: JoinRequest, db: Session=Depends(get_db))
+```
+
+Join a group with a nickname and your restrictions.
+
+404 if the group is unknown or expired; 409 if it is full or the nickname
+is taken (case-insensitive). The token in the response is the only way to
+change these restrictions later, and is never shown again.
+
+### `get_session`
+
+```python
+@router.get('/{code}', response_model=GroupSessionView)
+def get_session(code: str, db: Session=Depends(get_db))
+```
+
+A group and its members' nicknames, in join order. 404 if unknown or expired.
 
 ## `app.api.locations`
 
@@ -308,6 +352,39 @@ def reports_between(db: Session, start: datetime, end: datetime, location_id: in
 ```
 
 (level, created_at) for reports with start < created_at <= end, keyed by location_id.
+
+## `app.repositories.group_sessions`
+
+Source: [`backend/app/repositories/group_sessions.py`](../backend/app/repositories/group_sessions.py)
+
+Queries for shared group sessions (Project 3, M1).
+
+### `add_session`
+
+```python
+def add_session(db: Session, code: str, created_at: datetime, expires_at: datetime) -> GroupSession
+```
+
+Store a new session. Raises IntegrityError if the code is already used.
+
+### `get_session`
+
+```python
+def get_session(db: Session, code: str, lock: bool=False) -> GroupSession | None
+```
+
+The session with `code`, expired or not.
+
+lock=True holds the row until the transaction ends (SELECT ... FOR UPDATE),
+so two people joining at once are checked against the cap one at a time.
+
+### `add_member`
+
+```python
+def add_member(db: Session, session: GroupSession, nickname: str, restrictions: dict, token_hash: str) -> GroupMember
+```
+
+Store a member and commit, which also releases the session lock.
 
 ## `app.repositories.ingest_runs`
 
@@ -527,11 +604,14 @@ Fields:
 
 Source: [`backend/app/schemas/group_sessions.py`](../backend/app/schemas/group_sessions.py)
 
-Request models for shared group sessions (Project 3, M1).
+Request and response models for shared group sessions (Project 3, M1).
 
 A member's restrictions are PackPlate's own filter Profile (schemas/filters.py),
 so the same rules apply: unknown fields, allergens, or diets are rejected (422),
 never ignored. The person's name comes from the nickname, not the profile.
+
+Responses list members by nickname only. Each person's restrictions go to the
+server once and come back to nobody, matching the privacy note in the plan.
 
 ### class `JoinRequest` (BaseModel)
 
@@ -550,6 +630,46 @@ Fields:
 
 - `token: str`
 - `restrictions: Profile`
+
+### class `SessionCreated` (BaseModel)
+
+A new session: share the code (or /group/<code>) with the group.
+
+Fields:
+
+- `code: str`
+- `expires_at: datetime`
+
+### class `MemberJoined` (BaseModel)
+
+The new member. `token` is shown once: keep it to edit your restrictions.
+
+Fields:
+
+- `id: int`
+- `nickname: str`
+- `token: str`
+
+### class `SessionMember` (BaseModel)
+
+One person in a session, as everyone in it sees them.
+
+Fields:
+
+- `id: int`
+- `nickname: str`
+
+### class `GroupSessionView` (BaseModel)
+
+A session and who is in it, in join order.
+
+Fields:
+
+- `code: str`
+- `created_at: datetime`
+- `expires_at: datetime`
+- `max_members: int`
+- `members: list[SessionMember]`
 
 ## `app.schemas.locations`
 
