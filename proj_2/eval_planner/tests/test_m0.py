@@ -146,6 +146,83 @@ def test_unsafe_dish_in_a_plan_is_reported(monkeypatch):
     assert r["unsafe"] == [(1, "dish 1")]
 
 
+# --- greedy baseline -------------------------------------------------------
+
+
+def goal(protein=60, calories=2000, max_items=6):
+    return Goal(protein_g=protein, max_calories=calories, max_items=max_items)
+
+
+def test_greedy_takes_best_protein_per_kcal_first():
+    items = [dish(1, 10, 500), dish(2, 30, 300), dish(3, 30, 300)]
+    assert m0.greedy(items, goal(60), RULES)
+
+
+def test_greedy_can_miss_what_the_exact_search_finds():
+    # Best ratio first (40 g / 400 kcal) leaves 300 kcal, where only the 10 g
+    # dish fits: 50 g. The exact search takes the two 35 g dishes: 70 g.
+    items = [dish(1, 40, 400), dish(2, 35, 350), dish(3, 35, 350), dish(4, 10, 300)]
+    assert not m0.greedy(items, goal(60, calories=700), RULES)
+    r = m0.student_day(student(60, calories=700), {1: items}, RULES)
+    assert r["met"] and not r["greedy"]
+
+
+def test_greedy_respects_the_dish_cap():
+    items = [dish(i, 20, 200) for i in range(1, 5)]
+    assert not m0.greedy(items, goal(60, max_items=2), RULES)
+    assert m0.greedy(items, goal(60, max_items=3), RULES)
+
+
+def test_greedy_skips_implausible_labels():
+    assert not m0.greedy([dish(1, 162, 1080)], goal(60), RULES)
+
+
+def test_greedy_handles_zero_calorie_protein():
+    assert m0.greedy([dish(1, 0.5, 0), dish(2, 60, 500)], goal(60), RULES)
+
+
+# --- top-ranked plan ---------------------------------------------------------
+
+
+def test_top_plan_with_implausible_label_is_counted():
+    # The 162 g plan has the fewest calories, so the page ranks it first.
+    days = {1: [dish(1, 162, 1080)], 2: [dish(2, 40, 700), dish(3, 30, 700)]}
+    r = m0.student_day(student(60), days, RULES, {1: "A", 2: "B"})
+    assert r["met"] and r["top_met"] and r["top_implausible"]
+
+
+def test_top_plan_plausible_is_not_counted():
+    days = {1: [dish(1, 40, 300), dish(2, 30, 300)], 2: [dish(3, 162, 1080)]}
+    r = m0.student_day(student(60), days, RULES, {1: "A", 2: "B"})
+    assert r["top_met"] and not r["top_implausible"]
+
+
+def test_no_top_plan_met_when_all_fall_short():
+    r = m0.student_day(student(100), {1: [dish(1, 30, 400)]}, RULES)
+    assert not r["top_met"] and not r["top_implausible"]
+
+
+# --- bootstrap interval ------------------------------------------------------
+
+
+BOOT = {"bootstrap": {"seed": 1, "resamples": 500}}
+
+
+def test_bootstrap_is_fixed_and_brackets_the_rate():
+    per_student = [6] * 80 + [3] * 20  # 90% of 600 student-days
+    a = m0.bootstrap(per_student, 6, BOOT)
+    assert a == m0.bootstrap(per_student, 6, BOOT)
+    assert a[0] <= 0.9 <= a[1]
+
+
+def test_bootstrap_with_no_spread_is_a_point():
+    assert m0.bootstrap([6] * 10, 6, BOOT) == [1.0, 1.0]
+
+
+def test_bootstrap_with_no_students():
+    assert m0.bootstrap([], 6, BOOT) == [0.0, 0.0]
+
+
 # --- small helpers ----------------------------------------------------------
 
 
@@ -244,6 +321,10 @@ def test_committed_result_shape():
     u = r["useful"]
     assert u["missed"] == u["student_days"] - u["met"]
     assert 0 <= u["missed_with_goal_warning"] <= u["missed"]
+    lo, hi = u["met_rate_ci95_student_bootstrap"]
+    assert lo <= u["met_rate"] <= hi
+    assert u["top_plan_met_with_implausible_label"] <= u["top_plan_met"]
+    assert u["baseline_single_dish_rate"] <= u["baseline_greedy_rate"] <= u["met_rate"]
 
 
 def test_committed_sheet_matches_result():

@@ -29,7 +29,7 @@ def main() -> int:
         return 1
     settings = load_settings()
     days, names, raw = campus_days(load())
-    _, _, pairs, _ = run(settings, days, raw)
+    _, _, pairs, _ = run(settings, days, raw, names)
     rows = draw(pairs, settings, names)
     SHEET.parent.mkdir(exist_ok=True)
     with SHEET.open("w", encoding="utf-8", newline="") as f:

@@ -40,36 +40,43 @@ marks safe for them, on **at least 90% of student-days**.
 
 | Target | Result | |
 |---|---|---|
-| **Useful:** ≥ 90% of student-days met | **84.5%** of 1,200 | ❌ missed |
+| **Useful:** ≥ 90% of student-days met | **84.5%** of 1,200 (95% interval 79.9%–89.1%) | ❌ missed |
 | **Safe:** 0 planned dishes the filter doesn't call `fits` | **0** | ✅ met |
 | **Safe:** 0 missed when the ingredients of 50 random planned dishes are read | **0** missed (44 ok, 6 unclear) | ✅ met |
+| *Baseline: greedy, highest protein per kcal first* | *75.2%* | |
 | *Baseline: the single best dish (PackPlate before the planner)* | *2.7%* | |
-| *After the descope: missed days that show the new goal warning* | ***186 of 186*** | ✅ |
 
+- **The miss is real:** the 95% interval comes from resampling the 200
+  students, the independent units, and it lies entirely below 90%. The exact
+  search beats a greedy pick by 9.3 points overall, and by 22.6 for vegetarian
+  students.
 - **Where it misses:** students with only allergies, halal, or pork
   restrictions reach their goal on **95%** of days. Vegetarian and vegan
   students reach it on only **56–57%**, because no single location's menu
-  offers them more than about 94–109 g of protein a day. On every missed day,
-  no location had any plan that met the goal, so this is a menu limit, not a
-  planner bug.
-- **Spiral review: descope, and warn.** The claim is narrowed to what the
-  planner controls: when a location can reach the goal, the planner finds a
-  safe plan that does. When none can, the planner page now says so, names the
-  most protein one location offers, and has a button to use that as the goal.
-  The warning is new Project 3 code, and it appears on all 186 missed days.
+  offers them more than about 94–109 g of protein a day. This is mostly a
+  menu limit.
+- **Spiral review: descope, and warn.** The 90% claim stays this loop's M0
+  result, missed. When no location can reach the goal, the planner page now
+  says so, names the most protein one location offers, and has a button to
+  plan with that goal instead. The warning is new Project 3 code. The next
+  loop's claim is narrowed to goals some location can reach.
 - **Safe, hand check:** 0 misses in 44 decided rows means the true miss rate
   is at most 6.6% (95% confidence), not that it's 0. It was read by Claude
   (AI) with the original team's loop 2 rules, and is **pending a team
-  member's confirmation**.
+  member's confirmation**. It samples dishes from `met` plans only.
 - **Students:** 200 simulated students, **not real ones**. Each has at least
   one restriction, drawn at the same published rates as the loop 1 and loop 2
   evals below. Each student keeps one goal and calorie limit for six days.
 - **Data:** both frozen snapshots already in the repo, Oct 12–14 and
   Oct 20–22, 2026. The eval calls the same `planner.plan()` function the API
   uses.
-- **Labels one serving can't have** (e.g. "Sliced Mushrooms" with 162 g
-  protein, from a whole-pan label) don't count toward a met plan.
-- **Reproduce:** `cd proj_2 && python -m eval_planner.m0`, in about 40 s. The
+- **Impossible labels:** in the eval's scoring, a plan that uses a label one
+  serving can't have (e.g. "Sliced Mushrooms" with 162 g protein, from a
+  whole-pan label) doesn't count as met. **That is an eval rule, not
+  something the product does.** The planner still plans those dishes, and on
+  7.4% of the days its top-ranked plan meets the goal, that plan uses one. A
+  guard in the planner is planned for the next loop.
+- **Reproduce:** `cd proj_2 && python -m eval_planner.m0`, in about 2 minutes. The
   **P3 M0 planner** badge means the committed numbers reproduce, not that the
   targets were met.
 - **Details:** [the plan, the result, the hand check, and the decision](proj_2/docs/p3-m0-planner-eval.md),

@@ -188,7 +188,7 @@ If no location meets the goal, it shows the closest plans and says so.
 Since P3 M0 ([p3-m0-planner-eval.md](p3-m0-planner-eval.md)), it then also
 says how much protein the best location *can* reach. Vegetarian and vegan
 students get a note that plant-based options are limited, and a button sets
-the goal to that amount (`goalWarning` in `frontend/src/lib/planner.ts`).
+the goal to that amount and replans (`goalWarning` in `frontend/src/lib/planner.ts`).
 
 ## Tests
 

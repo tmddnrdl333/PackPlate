@@ -16,11 +16,18 @@ Useful   on >= 90% of student-days, some location's plan from
 Safe     (a) automatic: 0 planned dishes that filter_engine.check() doesn't call
          `fits` for that student's full profile; (b) by hand: 0 missed in 50
          random planned (dish, student) pairs whose ingredients a person read.
-Baseline the single best dish (what PackPlate offered before the planner): some
-         safe, plausible dish alone reaches the goal under the limit.
-Warning  (descope decision, after the first result) of the missed student-days,
-         how many get the planner page's "no location can reach your goal"
-         warning: no location's plan is `met` and at least one is `short`.
+Baselines (1) the single best dish (what PackPlate offered before the planner):
+         some safe, plausible dish alone reaches the goal under the limit;
+         (2) greedy: at one location, add safe, plausible dishes by protein per
+         kcal while they fit the limit and dish cap. Both show what the exact
+         search adds.
+Interval a 95% bootstrap interval for the Useful rate, resampling students (each
+         keeps one goal for all days, so students are the independent units).
+Also     how often the plan the page ranks first is `met` but uses a dish with an
+         implausible label (the planner still plans those; only this eval's
+         scoring leaves them out); and, after the descope decision, on how many
+         missed days the page shows its goal warning. That last number follows
+         from the warning's definition, so it is a definition check, not evidence.
 
 A missed target is reported, not an error. Only a crash, a stale hand-check
 sheet, or (with --check) a changed result fails.
@@ -35,7 +42,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from app.services import filter_engine
-from app.services.planner import MET, SHORT, candidates, plan
+from app.services.planner import MET, SHORT, candidates, plan, rank_key
 from eval_loop2.m0 import upper_bound
 from eval_planner.snapshot import campus_days, load
 from eval_planner.students import Student, load_settings, students
@@ -60,15 +67,51 @@ def plausible(item, rules: dict) -> bool:
     )
 
 
-def student_day(student: Student, locations: dict, rules: dict) -> dict:
+def greedy(items, goal, rules: dict) -> bool:
+    """Baseline: add safe, plausible dishes by protein per kcal; does it reach the goal?"""
+    pool = [
+        d
+        for d in candidates(items, goal)
+        if plausible(d, rules)
+        and d.nutrition.protein_g > 0
+        and d.nutrition.calories <= goal.max_calories
+    ]
+    # Stable sort: ties keep menu order. 0 kcal with protein sorts first.
+    pool.sort(
+        key=lambda d: (
+            -(d.nutrition.protein_g / d.nutrition.calories)
+            if d.nutrition.calories > 0
+            else -float("inf")
+        )
+    )
+    protein = calories = 0.0
+    count = 0
+    for d in pool:
+        if count == goal.max_items:
+            break
+        if calories + d.nutrition.calories > goal.max_calories:
+            continue
+        protein += d.nutrition.protein_g
+        calories += d.nutrition.calories
+        count += 1
+        if protein >= goal.protein_g:
+            return True
+    return False
+
+
+def student_day(
+    student: Student, locations: dict, rules: dict, names: dict | None = None
+) -> dict:
     """One student on one day: every location's plan, scored."""
     full = filter_engine.Profile(avoid=student.profile.avoid,
                                  diets=student.profile.diets)  # fmt: skip
     goal = student.goal
-    met_raw = met_usable = baseline = short = False
-    unsafe, met_plans = [], []
+    met_raw = met_usable = baseline = greedy_met = short = False
+    unsafe, met_plans, ranked = [], [], []
+    names = names or {}
     for loc, items in locations.items():
         result = plan(items, goal)
+        ranked.append((rank_key(names.get(loc, str(loc)), result), loc, result))
         for dish in result.items:
             if filter_engine.check(dish, full).verdict != filter_engine.FITS:
                 unsafe.append((loc, dish.name))
@@ -85,12 +128,34 @@ def student_day(student: Student, locations: dict, rules: dict) -> dict:
                 and d.nutrition.calories <= goal.max_calories
                 for d in candidates(items, goal)
             )
+        if not greedy_met:
+            greedy_met = greedy(items, goal, rules)
     # The planner page's goal warning (frontend/src/lib/planner.ts, goalWarning):
     # shown when no location's plan is `met` and at least one is `short`.
     warned = not met_raw and short
+    # The plan the page ranks first (planner.rank_key, as the API sorts).
+    top = min(ranked, key=lambda r: (r[0], r[1]))[2] if ranked else None
+    top_met = top is not None and top.status == MET
+    top_implausible = top_met and not all(plausible(d, rules) for d in top.items)
     return {"met_raw": met_raw, "met": met_usable, "baseline": baseline,
-            "warned": warned, "unsafe": unsafe,
+            "greedy": greedy_met, "warned": warned, "top_met": top_met,
+            "top_implausible": top_implausible, "unsafe": unsafe,
             "met_plans": met_plans}  # fmt: skip
+
+
+def bootstrap(per_student: list[int], days: int, settings: dict) -> list[float]:
+    """95% percentile interval for the met rate, resampling whole students."""
+    b = settings["bootstrap"]
+    rng = random.Random(b["seed"])
+    n = len(per_student)
+    if n == 0:
+        return [0.0, 0.0]
+    rates = sorted(
+        sum(rng.choices(per_student, k=n)) / (n * days) for _ in range(b["resamples"])
+    )
+    lo = rates[int(0.025 * (len(rates) - 1))]
+    hi = rates[int(0.975 * (len(rates) - 1))]
+    return [round(lo, 4), round(hi, 4)]
 
 
 def rate(hits: int, total: int) -> float:
@@ -106,17 +171,21 @@ def band(goal_g: float) -> str:
     return "other"
 
 
-def run(settings: dict, days: dict, raw: dict):
+def run(settings: dict, days: dict, raw: dict, names: dict | None = None):
     """Score every student-day. Returns the Useful numbers and the hand-check pool."""
     rules = settings["plausible_label"]
     totals = Counter()
     by = defaultdict(Counter)  # (kind, key) -> Counter(n, met)
     unsafe, pool, no_ingredients = [], {}, set()
+    per_student = []
     for student in students(settings):
+        per_student.append(0)
         for day, locations in days.items():
-            r = student_day(student, locations, rules)
+            r = student_day(student, locations, rules, names)
             totals["n"] += 1
-            for k in ("met", "met_raw", "baseline"):
+            per_student[-1] += r["met"]
+            for k in ("met", "met_raw", "baseline", "greedy", "top_met",
+                      "top_implausible"):  # fmt: skip
                 totals[k] += r[k]
             if not r["met"]:
                 totals["missed"] += 1
@@ -127,6 +196,7 @@ def run(settings: dict, days: dict, raw: dict):
                 by[(kind, key)]["n"] += 1
                 by[(kind, key)]["met"] += r["met"]
                 by[(kind, key)]["baseline"] += r["baseline"]
+                by[(kind, key)]["greedy"] += r["greedy"]
             unsafe += [
                 (day, loc, name, student.describe()) for loc, name in r["unsafe"]
             ]
@@ -149,8 +219,13 @@ def run(settings: dict, days: dict, raw: dict):
         "days": list(days),
         "met": totals["met"],
         "met_rate": rate(totals["met"], n),
+        "met_rate_ci95_student_bootstrap": bootstrap(per_student, len(days), settings),
         "met_rate_counting_implausible_labels": rate(totals["met_raw"], n),
         "baseline_single_dish_rate": rate(totals["baseline"], n),
+        "baseline_greedy_rate": rate(totals["greedy"], n),
+        "top_plan_met": totals["top_met"],
+        "top_plan_met_with_implausible_label": totals["top_implausible"],
+        "top_plan_implausible_share": rate(totals["top_implausible"], totals["top_met"]),
         "missed": totals["missed"],
         "missed_with_goal_warning": totals["missed_warned"],
         "goal_warning_coverage": rate(totals["missed_warned"], totals["missed"]),
@@ -167,6 +242,7 @@ def run(settings: dict, days: dict, raw: dict):
             "student_days": c["n"],
             "met_rate": rate(c["met"], c["n"]),
             "baseline_rate": rate(c["baseline"], c["n"]),
+            "greedy_rate": rate(c["greedy"], c["n"]),
         }
     pairs = [pool[k] for k in sorted(pool)]
     return useful, unsafe, pairs, len(no_ingredients)
@@ -238,7 +314,7 @@ def evaluate() -> dict:
     """Run the whole eval on the committed inputs and return the result."""
     settings = load_settings()
     days, names, raw = campus_days(load())
-    useful, unsafe, pairs, left_out = run(settings, days, raw)
+    useful, unsafe, pairs, left_out = run(settings, days, raw, names)
     filled = read_sheet()
     check_sheet(filled, draw(pairs, settings, names))
     hand = hand_check(filled, len(pairs), left_out)
@@ -280,19 +356,27 @@ def show(result: dict) -> str:
         f"{len(u['days'])} days ({u['days'][0]}..{u['days'][-1]}) = "
         f"{u['student_days']} student-days",
         "",
-        f"{'':34}{'Planner':>9}{'1 dish':>9}{'n':>7}",
+        f"{'':34}{'Planner':>9}{'Greedy':>9}{'1 dish':>9}{'n':>7}",
         f"{'All restricted students':34}{u['met_rate']:>9.1%}"
+        f"{u['baseline_greedy_rate']:>9.1%}"
         f"{u['baseline_single_dish_rate']:>9.1%}{u['student_days']:>7}",
     ]
     for kind in ("group", "goal", "day"):
         for key, c in u[f"by_{kind}"].items():
             lines.append(f"  {kind} {key:28}{c['met_rate']:>9.1%}"
+                         f"{c['greedy_rate']:>9.1%}"
                          f"{c['baseline_rate']:>9.1%}{c['student_days']:>7}")  # fmt: skip
+    lo, hi = u["met_rate_ci95_student_bootstrap"]
     lines += [
         "",
+        f"Useful rate 95% interval (bootstrap over {u['students']} students): "
+        f"{lo:.1%} to {hi:.1%}",
+        f"Top-ranked plan met but uses an implausible label: "
+        f"{u['top_plan_met_with_implausible_label']} of {u['top_plan_met']} "
+        f"({u['top_plan_implausible_share']:.1%})",
         f"Counting plans built on implausible labels: "
         f"{u['met_rate_counting_implausible_labels']:.1%}",
-        f"Missed student-days where the page warns the goal is out of reach: "
+        f"Definition check: missed days that show the goal warning: "
         f"{u['missed_with_goal_warning']} of {u['missed']} "
         f"({u['goal_warning_coverage']:.1%})",
         f"Unsafe planned dishes (automatic check): {s['unsafe_planned_dishes']}",

@@ -133,10 +133,17 @@ function PlannerForm({ saved }: { saved: Profile }) {
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await planFor(protein);
+  }
+
+  // Ask for plans with the form's settings and this protein goal. The goal is
+  // passed in so the warning's button can replan with a new goal at once,
+  // before React has applied setProtein.
+  async function planFor(proteinGoal: string) {
     const body: PlanRequest = {
       avoid,
       diets,
-      protein_goal_g: Number(protein),
+      protein_goal_g: Number(proteinGoal),
       max_calories: Number(calories),
       max_items: Number(maxItems),
     };
@@ -349,11 +356,12 @@ function PlannerForm({ saved }: { saved: Profile }) {
                         type="button"
                         className="btn"
                         onClick={() => {
-                          setProtein(String(warning.suggested));
-                          edited();
+                          const goal = String(warning.suggested);
+                          setProtein(goal);
+                          void planFor(goal);
                         }}
                       >
-                        Use a {warning.suggested} g goal
+                        Plan with a {warning.suggested} g goal
                       </button>
                     </div>
                   ) : null}

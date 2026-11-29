@@ -4,7 +4,7 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**304 of 304** modules, classes, and functions have a description.
+**306 of 306** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
@@ -2925,11 +2925,18 @@ Useful   on >= 90% of student-days, some location's plan from
 Safe     (a) automatic: 0 planned dishes that filter_engine.check() doesn't call
          `fits` for that student's full profile; (b) by hand: 0 missed in 50
          random planned (dish, student) pairs whose ingredients a person read.
-Baseline the single best dish (what PackPlate offered before the planner): some
-         safe, plausible dish alone reaches the goal under the limit.
-Warning  (descope decision, after the first result) of the missed student-days,
-         how many get the planner page's "no location can reach your goal"
-         warning: no location's plan is `met` and at least one is `short`.
+Baselines (1) the single best dish (what PackPlate offered before the planner):
+         some safe, plausible dish alone reaches the goal under the limit;
+         (2) greedy: at one location, add safe, plausible dishes by protein per
+         kcal while they fit the limit and dish cap. Both show what the exact
+         search adds.
+Interval a 95% bootstrap interval for the Useful rate, resampling students (each
+         keeps one goal for all days, so students are the independent units).
+Also     how often the plan the page ranks first is `met` but uses a dish with an
+         implausible label (the planner still plans those; only this eval's
+         scoring leaves them out); and, after the descope decision, on how many
+         missed days the page shows its goal warning. That last number follows
+         from the warning's definition, so it is a definition check, not evidence.
 
 A missed target is reported, not an error. Only a crash, a stale hand-check
 sheet, or (with --check) a changed result fails.
@@ -2947,13 +2954,29 @@ def plausible(item, rules: dict) -> bool
 
 Could one serving really have this label? (See settings.json.)
 
+### `greedy`
+
+```python
+def greedy(items, goal, rules: dict) -> bool
+```
+
+Baseline: add safe, plausible dishes by protein per kcal; does it reach the goal?
+
 ### `student_day`
 
 ```python
-def student_day(student: Student, locations: dict, rules: dict) -> dict
+def student_day(student: Student, locations: dict, rules: dict, names: dict | None=None) -> dict
 ```
 
 One student on one day: every location's plan, scored.
+
+### `bootstrap`
+
+```python
+def bootstrap(per_student: list[int], days: int, settings: dict) -> list[float]
+```
+
+95% percentile interval for the met rate, resampling whole students.
 
 ### `rate`
 
@@ -2974,7 +2997,7 @@ The goal band a protein goal falls in, e.g. "91-120 g".
 ### `run`
 
 ```python
-def run(settings: dict, days: dict, raw: dict)
+def run(settings: dict, days: dict, raw: dict, names: dict | None=None)
 ```
 
 Score every student-day. Returns the Useful numbers and the hand-check pool.
