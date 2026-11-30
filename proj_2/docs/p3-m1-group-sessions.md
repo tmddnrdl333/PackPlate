@@ -43,6 +43,7 @@ of asking him to join again.
 | Codes | 6 characters with no look-alikes (no 0/O or 1/I/L), case-insensitive. A clash on create draws a new code. |
 | Expiry | 24 hours after creation, checked on every request. An expired or unknown code returns 404. There is no cleanup job: creating a group first deletes every expired group and its members. |
 | Cap | 10 members, PackPlate's `MAX_PROFILES`. Joining locks the session row, so two people joining at once can't both take the last place. |
+| Rate limits | Per client address, with PackPlate's crowd `Throttle`: one new group every 5 seconds (`GROUP_CREATE_COOLDOWN_SECONDS`), and one 404 lookup every 2 seconds (`GROUP_LOOKUP_MISS_COOLDOWN_SECONDS`) to slow down code guessing. Real codes and joining are never limited. Over a limit: 429 "Too many attempts. Try again in N seconds." with `Retry-After`. |
 | Nicknames | Unique per group, ignoring case and leading or trailing spaces, which are trimmed: " sam " matches "Sam", but "Sam K" and "SamK" are different. A duplicate returns 409 "That nickname is taken." |
 | Editing | No accounts. Joining returns a member token, kept with the member id in the browser's localStorage under the group code. Only that token can change that member's restrictions (403 otherwise). Each save sends the full form and replaces all restrictions. |
 | Validation | Restrictions are PackPlate's filter `Profile`, so unknown allergens, diets, or fields are rejected (422) before anything is saved. |
@@ -70,14 +71,37 @@ The new **Start a group** panel sits above it.
 
 | | New tests | Files |
 |---|---|---|
-| Backend | 102 | `backend/tests/test_group_session_tables.py`, `test_group_sessions_service.py`, `test_group_sessions_api.py`, `test_group_sessions_update.py`, `test_group_sessions_results.py` |
-| Frontend | 53 | `frontend/tests/groupSessions.test.ts`, `groupSessionApi.test.ts` |
+| Backend | 129 | `backend/tests/test_group_session_tables.py`, `test_group_sessions_service.py`, `test_group_sessions_api.py`, `test_group_sessions_update.py`, `test_group_sessions_results.py`, `test_group_sessions_limits.py`, `test_group_sessions_cleanup.py`, `test_group_sessions_errors.py` |
+| Frontend | 59 | `frontend/tests/groupSessions.test.ts`, `groupSessionApi.test.ts` |
 
-They cover the migration matching the models, create and join, 24-hour expiry,
-the 10-member cap (including 20 simultaneous joins), duplicate nicknames,
-wrong tokens, validation, results matching `POST /filters/group`, membership
-storage, polling rules, and the distance sort. The full suites after M1:
-527 backend and 103 frontend tests.
+They cover the migration matching the models, create and join, 24-hour expiry
+and deleting expired groups, the 10-member cap (including 20 simultaneous
+joins), duplicate nicknames, wrong tokens, validation, rate limits, which
+database errors become a 409, results matching `POST /filters/group`, the join
+flow, membership storage, polling rules, and the distance sort. These counts
+include the review follow-up (102 backend and 53 frontend at first merge). The
+full suites, with M2 through M4 also merged: 608 Python and 154 frontend tests.
+
+## Known limits
+
+Not fixed for now:
+
+- **Polling reruns the group filter.** Every poll from every member runs
+  `filter_group` again, every 5 seconds. A short cache per group, cleared when
+  restrictions or menus change, would cut that.
+- **Case-insensitive nicknames are checked by the app.** The database's unique
+  index is case-sensitive; "Sam" and "sam" are kept apart by a check in the
+  app while the session row is locked. A unique index on the lowercased
+  nickname would let the database enforce it.
+- **Member ids are global.** They count up across all groups, so they hint at
+  how many people have joined overall. Tokens still protect every edit.
+- **Rate limits see the server's view of the client address.** Behind a proxy
+  or load balancer, every user would share one address and one limit.
+- **Rate limits live in memory.** They reset on restart and aren't shared
+  across several server processes, the same as PackPlate's crowd throttle.
+- **The code-clash retry on create catches any database integrity error.** It
+  retries up to 5 times and then answers 503. It should retry only on a
+  clash with an existing code.
 
 ## Original files changed
 
@@ -86,6 +110,7 @@ Everything else is in new files. These original files have small edits:
 | File | Change |
 |---|---|
 | `proj_2/db/models.py` | Added the `GroupSession` and `GroupMember` models; the module docstring lists the new tables. |
+| `proj_2/backend/tests/conftest.py` | The `client` fixture gives every test fresh group-session rate limits, turned off unless a test turns them on (3 lines added, none removed). |
 | `proj_2/backend/app/main.py` | Imported and registered the group sessions router (2 lines). |
 | `proj_2/frontend/src/app/group/page.tsx` | Added the `StartGroup` panel above `GroupBuilder` (4 lines added, none removed). |
 | `proj_2/frontend/src/lib/api.ts` | Exported `request()` so the group client reuses it. |
