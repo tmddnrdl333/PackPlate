@@ -44,6 +44,17 @@ def get_session(db: Session, code: str, lock: bool = False) -> GroupSession | No
     return db.scalars(query).one_or_none()
 
 
+def member_with_token(db: Session, code: str, token_hash: str) -> GroupMember | None:
+    """The member of session `code` whose token hashes to `token_hash`, if any.
+
+    Uses the unique token_hash index, so it finds nothing without a real token.
+    """
+    query = select(GroupMember).where(
+        GroupMember.token_hash == token_hash, GroupMember.session_code == code
+    )
+    return db.scalars(query).one_or_none()
+
+
 def add_member(
     db: Session,
     session: GroupSession,

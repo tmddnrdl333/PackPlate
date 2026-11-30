@@ -4,7 +4,7 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**338 of 338** modules, classes, and functions have a description.
+**342 of 342** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
@@ -169,9 +169,15 @@ returns a member token, and only that token can change that member's
 restrictions. A session past its expires_at answers 404, like an unknown code.
 
 Rate limits, per client address, in memory like the crowd-report throttle:
-creating a group, and lookups that answer 404 (so codes can't be guessed
-quickly). Real codes are never limited, and neither is joining, since students
-on campus Wi-Fi may share one address. Over a limit: 429 with Retry-After.
+one new group per GROUP_CREATE_COOLDOWN_SECONDS, and a budget of lookups that
+answer 404 (GROUP_LOOKUP_MISS_BUDGET per GROUP_LOOKUP_MISS_WINDOW_SECONDS), so
+codes can't be guessed quickly. A few typos on shared campus Wi-Fi fit in the
+budget. Once it is used up, every lookup from that address (GET, join,
+update) answers 429 before the database is asked, for real and made-up codes
+alike, so a 429 says nothing about a code. Members are exempt: a request that
+carries a valid member token for that group (the X-Group-Member-Token header
+on GET, the body's token on update) is never limited, so polling keeps
+working. Over a limit: 429 with Retry-After.
 
 The "where can everyone eat" results are PackPlate's own group filter: GET calls
 api/filters.py filter_group with every member's profile, unchanged.
@@ -179,10 +185,12 @@ api/filters.py filter_group with every member's profile, unchanged.
 ### `reset_throttles`
 
 ```python
-def reset_throttles(create_seconds: float=CREATE_COOLDOWN_SECONDS, miss_seconds: float=MISS_COOLDOWN_SECONDS, clock=time.monotonic) -> None
+def reset_throttles(create_seconds: float=CREATE_COOLDOWN_SECONDS, miss_seconds: float=MISS_WINDOW_SECONDS, clock=time.monotonic, miss_budget: int=MISS_BUDGET) -> None
 ```
 
-Start the rate limits afresh (0 seconds turns one off). Tests use this.
+Start the rate limits afresh. Tests use this.
+
+`miss_seconds` is the length of the miss window. 0 seconds turns a limit off.
 
 ### `create_session`
 
@@ -206,8 +214,8 @@ def join_session(code: str, request: JoinRequest, http: Request, db: Session=Dep
 
 Join a group with a nickname and your restrictions.
 
-404 if the group is unknown or expired (429 if this client has had a 404
-too recently); 409 if it is full or the nickname is taken
+404 if the group is unknown or expired (429 once this client has used up
+its budget of 404s); 409 if it is full or the nickname is taken
 (case-insensitive). The token in the response is the only way to change
 these restrictions later, and is never shown again.
 
@@ -222,12 +230,13 @@ Replace your restrictions. Needs the token you got when you joined.
 
 404 if the group is unknown or expired, or the member isn't in it; 403 if
 the token isn't that member's. Nothing changes unless the token matches.
+A token of this group skips the 404 budget (429 otherwise once it is used).
 
 ### `get_session`
 
 ```python
 @router.get('/{code}', response_model=GroupSessionView)
-def get_session(code: str, http: Request, at: datetime | None=None, db: Session=Depends(get_db))
+def get_session(code: str, http: Request, at: datetime | None=None, member_token: str | None=Header(None, alias=MEMBER_TOKEN_HEADER), db: Session=Depends(get_db))
 ```
 
 A group, its members in join order, and where everyone can eat.
@@ -235,8 +244,9 @@ A group, its members in join order, and where everyone can eat.
 `results` is exactly what POST /filters/group returns for the members'
 profiles (nickname as the name), checked at `at` (default now). It is
 empty until someone joins. `at` never changes whether the group has
-expired. 404 if unknown or expired (429 if this client has had a 404 too
-recently). Never includes tokens or token hashes.
+expired. 404 if unknown or expired (429 once this client has used up its
+budget of 404s, unless X-Group-Member-Token is a member's token for this
+group, as on members' polls). Never includes tokens or token hashes.
 
 ## `app.api.locations`
 
@@ -432,6 +442,16 @@ The session with `code`, expired or not.
 
 lock=True holds the row until the transaction ends (SELECT ... FOR UPDATE),
 so two people joining at once are checked against the cap one at a time.
+
+### `member_with_token`
+
+```python
+def member_with_token(db: Session, code: str, token_hash: str) -> GroupMember | None
+```
+
+The member of session `code` whose token hashes to `token_hash`, if any.
+
+Uses the unique token_hash index, so it finds nothing without a real token.
 
 ### `add_member`
 
@@ -1121,7 +1141,7 @@ Source: [`backend/app/services/group_sessions.py`](../backend/app/services/group
 
 Shared group sessions (Project 3, M1): codes, member tokens, expiry, profiles.
 
-Pure functions, no database. The matching itself is PackPlate's own group
+Pure functions and the in-memory MissBudget, no database. The matching itself is PackPlate's own group
 filter (api/filters.py filter_group); nothing here decides what anyone can eat.
 
 ### `new_code`
@@ -1195,6 +1215,32 @@ def member_profile(nickname: str, restrictions: dict) -> Profile
 ```
 
 A stored member as a filter Profile, checked again by their schema.
+
+### class `MissBudget`
+
+At most `limit` lookups that lead nowhere per key in a fixed window.
+
+The window starts at a key's first miss and lasts `seconds`. Once `limit`
+misses are used, the key is blocked until the window ends. In memory only,
+like crowd.Throttle; `seconds` = 0 turns it off. Checking and recording are
+separate calls, so requests checked at the same moment can each pass and
+go a miss or two over the limit.
+
+#### `blocked`
+
+```python
+def blocked(self, key) -> float
+```
+
+0 if key may look up a code, else seconds until its window ends.
+
+#### `miss`
+
+```python
+def miss(self, key) -> None
+```
+
+Record a lookup that led nowhere.
 
 ## `app.services.hours`
 

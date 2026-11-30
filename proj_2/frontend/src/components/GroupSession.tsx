@@ -410,8 +410,8 @@ function Results({ session }: { session: GroupSessionView }) {
 // --- The page ---------------------------------------------------------------
 
 function LiveSession({ code }: { code: string }) {
-  const { state, refresh } = useGroupSession(code);
   const { membership } = useGroupMembership(code);
+  const { state, refresh } = useGroupSession(code, membership?.token);
 
   if (state.status === "loading") {
     return <StateMessage kind="loading">Loading the group…</StateMessage>;

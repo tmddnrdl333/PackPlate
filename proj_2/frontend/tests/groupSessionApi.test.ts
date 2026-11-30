@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { API_URL, ApiError } from "../src/lib/api.ts";
-import { groupApi } from "../src/lib/groupSessionApi.ts";
+import { request } from "../src/lib/api.ts";
+import { groupApi, MEMBER_TOKEN_HEADER } from "../src/lib/groupSessionApi.ts";
 
 interface Call {
   url: string;
@@ -124,4 +125,42 @@ test("an unreachable server is status 0", async () => {
     assert.match(e.message, /Can’t reach the PackPlate server/);
     return true;
   });
+});
+
+// The member token on polls (rate-limit exemption): a header, never the URL.
+
+function headersOf(): { url: string; headers: Headers }[] {
+  const seen: { url: string; headers: Headers }[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    seen.push({ url, headers: new Headers(init?.headers) });
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  return seen;
+}
+
+test("get sends the member token in a header, not the URL", async () => {
+  const seen = headersOf();
+  await groupApi.get("K7MP3Q", "secret-token");
+  assert.equal(MEMBER_TOKEN_HEADER, "X-Group-Member-Token");
+  assert.equal(seen[0].headers.get(MEMBER_TOKEN_HEADER), "secret-token");
+  assert.equal(seen[0].url, `${API_URL}/group-sessions/K7MP3Q`);
+  assert.ok(!seen[0].url.includes("secret-token"));
+});
+
+test("get without a token sends no token header", async () => {
+  const seen = headersOf();
+  await groupApi.get("K7MP3Q");
+  await groupApi.get("K7MP3Q", "");
+  for (const call of seen) {
+    assert.equal(call.headers.get(MEMBER_TOKEN_HEADER), null);
+  }
+});
+
+test("request keeps the JSON content type when extra headers are given", async () => {
+  const seen = headersOf();
+  await request("/x", { a: 1 }, { "X-Extra": "1" });
+  await request("/y");
+  assert.equal(seen[0].headers.get("Content-Type"), "application/json");
+  assert.equal(seen[0].headers.get("X-Extra"), "1");
+  assert.equal(seen[1].headers.get("Content-Type"), null);
 });

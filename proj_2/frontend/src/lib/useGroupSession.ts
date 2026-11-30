@@ -5,6 +5,8 @@
 // Polls every POLL_INTERVAL_MS while the tab is visible, refreshes as soon as
 // it becomes visible again, and stops for good on a 404 (unknown or expired
 // group). A failed refresh keeps the last good data and tries again next time.
+// Once this browser has joined, polls send its member token (in a header), so
+// the server never rate-limits them.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, errorMessage } from "./api";
 import { groupApi } from "./groupSessionApi";
@@ -27,7 +29,10 @@ export type GroupSessionState =
       refreshError: string | null; // last refresh failed; data is from updatedAt
     };
 
-export function useGroupSession(code: string): {
+export function useGroupSession(
+  code: string,
+  memberToken?: string,
+): {
   state: GroupSessionState;
   refresh: () => Promise<void>;
 } {
@@ -38,7 +43,7 @@ export function useGroupSession(code: string): {
   const refresh = useCallback(async () => {
     const id = order.current.next();
     try {
-      const session = await groupApi.get(code);
+      const session = await groupApi.get(code, memberToken);
       if (!order.current.accept(id)) return;
       setState({
         status: "ready",
@@ -61,7 +66,7 @@ export function useGroupSession(code: string): {
             : { status: "error", message },
       );
     }
-  }, [code]);
+  }, [code, memberToken]);
 
   useEffect(() => {
     if (gone) return; // a 404 ends polling for good

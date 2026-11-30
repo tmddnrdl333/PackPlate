@@ -161,8 +161,8 @@ separate cleanup job.
 
 Join a group with a nickname and your restrictions.
 
-404 if the group is unknown or expired (429 if this client has had a 404
-too recently); 409 if it is full or the nickname is taken
+404 if the group is unknown or expired (429 once this client has used up
+its budget of 404s); 409 if it is full or the nickname is taken
 (case-insensitive). The token in the response is the only way to change
 these restrictions later, and is never shown again.
 
@@ -183,6 +183,7 @@ Replace your restrictions. Needs the token you got when you joined.
 
 404 if the group is unknown or expired, or the member isn't in it; 403 if
 the token isn't that member's. Nothing changes unless the token matches.
+A token of this group skips the 404 budget (429 otherwise once it is used).
 
 | Parameter | In | Type | Required | Default |
 |---|---|---|---|---|
@@ -203,13 +204,15 @@ A group, its members in join order, and where everyone can eat.
 `results` is exactly what POST /filters/group returns for the members'
 profiles (nickname as the name), checked at `at` (default now). It is
 empty until someone joins. `at` never changes whether the group has
-expired. 404 if unknown or expired (429 if this client has had a 404 too
-recently). Never includes tokens or token hashes.
+expired. 404 if unknown or expired (429 once this client has used up its
+budget of 404s, unless X-Group-Member-Token is a member's token for this
+group, as on members' polls). Never includes tokens or token hashes.
 
 | Parameter | In | Type | Required | Default |
 |---|---|---|---|---|
 | `code` | path | string | yes |  |
 | `at` | query | string (date-time) or null | no |  |
+| `X-Group-Member-Token` | header | string or null | no |  |
 
 | Response | Body |
 |---|---|
