@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ALLERGENS, allergenLabel, dietLabel } from "@/lib/diet";
 import { formatNumber } from "@/lib/format";
+import { campusClock, mealAt } from "@/lib/mealTime";
 import { visibleSizes, type MenuVisibility } from "@/lib/menuVisibility";
 import { splitLabel, stationLabel, stationRank } from "@/lib/stations";
 import { reasonSummary, shortReason } from "@/lib/verdicts";
@@ -267,20 +268,10 @@ function mealName(meal: string): string {
 // For today's menus, the meal that's on now or next (by campus time); for other
 // days, the first meal. Only picks which tab opens first.
 function defaultMeal(menus: ViewMenu[]): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date());
-  const get = (type: string) => parts.find((p) => p.type === type)?.value;
-  const today = `${get("year")}-${get("month")}-${get("day")}`;
-  const minutes = Number(get("hour")) * 60 + Number(get("minute"));
+  // The meal-time rule is shared with the M4 recommendation (lib/mealTime).
+  const { date: today, minutes } = campusClock();
   if (menus[0].date !== today) return menus[0].meal;
-  const now = minutes < 630 ? "Breakfast" : minutes < 960 ? "Lunch" : "Dinner";
+  const now = mealAt(minutes);
   return menus.some((m) => m.meal === now) ? now : menus[0].meal;
 }
 
