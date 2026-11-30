@@ -4,7 +4,7 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**336 of 336** modules, classes, and functions have a description.
+**337 of 337** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
@@ -168,36 +168,52 @@ phone with a nickname and their own restrictions. There are no accounts: joining
 returns a member token, and only that token can change that member's
 restrictions. A session past its expires_at answers 404, like an unknown code.
 
+Rate limits, per client address, in memory like the crowd-report throttle:
+creating a group, and lookups that answer 404 (so codes can't be guessed
+quickly). Real codes are never limited, and neither is joining, since students
+on campus Wi-Fi may share one address. Over a limit: 429 with Retry-After.
+
 The "where can everyone eat" results are PackPlate's own group filter: GET calls
 api/filters.py filter_group with every member's profile, unchanged.
+
+### `reset_throttles`
+
+```python
+def reset_throttles(create_seconds: float=CREATE_COOLDOWN_SECONDS, miss_seconds: float=MISS_COOLDOWN_SECONDS, clock=time.monotonic) -> None
+```
+
+Start the rate limits afresh (0 seconds turns one off). Tests use this.
 
 ### `create_session`
 
 ```python
 @router.post('', response_model=SessionCreated, status_code=201)
-def create_session(db: Session=Depends(get_db))
+def create_session(http: Request, db: Session=Depends(get_db))
 ```
 
 Start a group. Returns its code; the group expires 24 hours from now.
+
+One group per client every GROUP_CREATE_COOLDOWN_SECONDS (429 otherwise).
 
 ### `join_session`
 
 ```python
 @router.post('/{code}/members', response_model=MemberJoined, status_code=201)
-def join_session(code: str, request: JoinRequest, db: Session=Depends(get_db))
+def join_session(code: str, request: JoinRequest, http: Request, db: Session=Depends(get_db))
 ```
 
 Join a group with a nickname and your restrictions.
 
-404 if the group is unknown or expired; 409 if it is full or the nickname
-is taken (case-insensitive). The token in the response is the only way to
-change these restrictions later, and is never shown again.
+404 if the group is unknown or expired (429 if this client has had a 404
+too recently); 409 if it is full or the nickname is taken
+(case-insensitive). The token in the response is the only way to change
+these restrictions later, and is never shown again.
 
 ### `update_restrictions`
 
 ```python
 @router.post('/{code}/members/{member_id}/restrictions', response_model=SessionMember)
-def update_restrictions(code: str, member_id: int, request: UpdateRestrictionsRequest, db: Session=Depends(get_db))
+def update_restrictions(code: str, member_id: int, request: UpdateRestrictionsRequest, http: Request, db: Session=Depends(get_db))
 ```
 
 Replace your restrictions. Needs the token you got when you joined.
@@ -209,7 +225,7 @@ the token isn't that member's. Nothing changes unless the token matches.
 
 ```python
 @router.get('/{code}', response_model=GroupSessionView)
-def get_session(code: str, at: datetime | None=None, db: Session=Depends(get_db))
+def get_session(code: str, http: Request, at: datetime | None=None, db: Session=Depends(get_db))
 ```
 
 A group, its members in join order, and where everyone can eat.
@@ -217,7 +233,8 @@ A group, its members in join order, and where everyone can eat.
 `results` is exactly what POST /filters/group returns for the members'
 profiles (nickname as the name), checked at `at` (default now). It is
 empty until someone joins. `at` never changes whether the group has
-expired. 404 if unknown or expired. Never includes tokens or token hashes.
+expired. 404 if unknown or expired (429 if this client has had a 404 too
+recently). Never includes tokens or token hashes.
 
 ## `app.api.locations`
 

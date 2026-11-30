@@ -149,6 +149,8 @@ location with no menu that day gets a "none" plan).
 
 Start a group. Returns its code; the group expires 24 hours from now.
 
+One group per client every GROUP_CREATE_COOLDOWN_SECONDS (429 otherwise).
+
 | Response | Body |
 |---|---|
 | 201 Successful Response | [SessionCreated](#sessioncreated) |
@@ -157,9 +159,10 @@ Start a group. Returns its code; the group expires 24 hours from now.
 
 Join a group with a nickname and your restrictions.
 
-404 if the group is unknown or expired; 409 if it is full or the nickname
-is taken (case-insensitive). The token in the response is the only way to
-change these restrictions later, and is never shown again.
+404 if the group is unknown or expired (429 if this client has had a 404
+too recently); 409 if it is full or the nickname is taken
+(case-insensitive). The token in the response is the only way to change
+these restrictions later, and is never shown again.
 
 | Parameter | In | Type | Required | Default |
 |---|---|---|---|---|
@@ -198,7 +201,8 @@ A group, its members in join order, and where everyone can eat.
 `results` is exactly what POST /filters/group returns for the members'
 profiles (nickname as the name), checked at `at` (default now). It is
 empty until someone joins. `at` never changes whether the group has
-expired. 404 if unknown or expired. Never includes tokens or token hashes.
+expired. 404 if unknown or expired (429 if this client has had a 404 too
+recently). Never includes tokens or token hashes.
 
 | Parameter | In | Type | Required | Default |
 |---|---|---|---|---|

@@ -246,7 +246,9 @@ def _without_members(live_session):
         def __init__(self, session):
             self.code, self.members = session.code, []
 
-    return lambda db, code, lock=False: NoMembers(live_session(db, code, lock))
+    return lambda db, code, http, lock=False: NoMembers(
+        live_session(db, code, http, lock)
+    )
 
 
 # Validation

@@ -5,13 +5,21 @@ phone with a nickname and their own restrictions. There are no accounts: joining
 returns a member token, and only that token can change that member's
 restrictions. A session past its expires_at answers 404, like an unknown code.
 
+Rate limits, per client address, in memory like the crowd-report throttle:
+creating a group, and lookups that answer 404 (so codes can't be guessed
+quickly). Real codes are never limited, and neither is joining, since students
+on campus Wi-Fi may share one address. Over a limit: 429 with Retry-After.
+
 The "where can everyone eat" results are PackPlate's own group filter: GET calls
 api/filters.py filter_group with every member's profile, unchanged.
 """
 
+import math
+import os
+import time
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -28,6 +36,7 @@ from app.schemas.group_sessions import (
     UpdateRestrictionsRequest,
 )
 from app.services import group_sessions as service
+from app.services.crowd import Throttle
 from db.models import GroupMember, GroupSession
 
 router = APIRouter(prefix="/group-sessions", tags=["group sessions"])
@@ -39,26 +48,65 @@ NICKNAME_TAKEN = "That nickname is taken."
 NO_SUCH_MEMBER = "That person isn't in this group."
 NOT_YOUR_MEMBER = "You can only change your own restrictions."
 
+CREATE_COOLDOWN_SECONDS = float(os.getenv("GROUP_CREATE_COOLDOWN_SECONDS", "5"))
+MISS_COOLDOWN_SECONDS = float(os.getenv("GROUP_LOOKUP_MISS_COOLDOWN_SECONDS", "2"))
+_limits: dict[str, Throttle] = {}
+
+
+def reset_throttles(
+    create_seconds: float = CREATE_COOLDOWN_SECONDS,
+    miss_seconds: float = MISS_COOLDOWN_SECONDS,
+    clock=time.monotonic,
+) -> None:
+    """Start the rate limits afresh (0 seconds turns one off). Tests use this."""
+    _limits["create"] = Throttle(create_seconds, clock)
+    _limits["miss"] = Throttle(miss_seconds, clock)
+
+
+reset_throttles()
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _fail(db: Session, status: int, detail: str):
+def _fail(db: Session, status: int, detail: str, headers: dict | None = None):
     db.rollback()  # ends the transaction, releasing any row lock
-    raise HTTPException(status_code=status, detail=detail)
+    raise HTTPException(status_code=status, detail=detail, headers=headers)
 
 
-def _live_session(db: Session, code: str, lock: bool = False) -> GroupSession:
+def _limit(db: Session, kind: str, http: Request):
+    """429 if this client used `kind` ("create" or "miss") too recently."""
+    client = http.client.host if http.client else None
+    retry_after = _limits[kind].hit(client)
+    if retry_after:
+        seconds = math.ceil(retry_after)
+        _fail(
+            db,
+            429,
+            f"Too many attempts. Try again in {seconds} "
+            f"second{'' if seconds == 1 else 's'}.",
+            {"Retry-After": str(seconds)},
+        )
+
+
+def _live_session(
+    db: Session, code: str, http: Request, lock: bool = False
+) -> GroupSession:
     session = sessions_repo.get_session(db, service.normalize_code(code), lock=lock)
     if session is None or service.is_expired(session.expires_at, _now()):
+        _limit(db, "miss", http)  # 429 instead of 404 when guessing too fast
         _fail(db, 404, NOT_FOUND)
     return session
 
 
 @router.post("", response_model=SessionCreated, status_code=201)
-def create_session(db: Session = Depends(get_db)):
-    """Start a group. Returns its code; the group expires 24 hours from now."""
+def create_session(http: Request, db: Session = Depends(get_db)):
+    """Start a group. Returns its code; the group expires 24 hours from now.
+
+    One group per client every GROUP_CREATE_COOLDOWN_SECONDS (429 otherwise).
+    """
+    _limit(db, "create", http)
     now = _now()
     for _ in range(CODE_ATTEMPTS):
         try:
@@ -73,14 +121,17 @@ def create_session(db: Session = Depends(get_db)):
 
 
 @router.post("/{code}/members", response_model=MemberJoined, status_code=201)
-def join_session(code: str, request: JoinRequest, db: Session = Depends(get_db)):
+def join_session(
+    code: str, request: JoinRequest, http: Request, db: Session = Depends(get_db)
+):
     """Join a group with a nickname and your restrictions.
 
-    404 if the group is unknown or expired; 409 if it is full or the nickname
-    is taken (case-insensitive). The token in the response is the only way to
-    change these restrictions later, and is never shown again.
+    404 if the group is unknown or expired (429 if this client has had a 404
+    too recently); 409 if it is full or the nickname is taken
+    (case-insensitive). The token in the response is the only way to change
+    these restrictions later, and is never shown again.
     """
-    session = _live_session(db, code, lock=True)
+    session = _live_session(db, code, http, lock=True)
     if len(session.members) >= service.MAX_MEMBERS:
         _fail(db, 409, FULL)
     wanted = request.nickname.casefold()
@@ -115,6 +166,7 @@ def update_restrictions(
     code: str,
     member_id: int,
     request: UpdateRestrictionsRequest,
+    http: Request,
     db: Session = Depends(get_db),
 ):
     """Replace your restrictions. Needs the token you got when you joined.
@@ -122,7 +174,7 @@ def update_restrictions(
     404 if the group is unknown or expired, or the member isn't in it; 403 if
     the token isn't that member's. Nothing changes unless the token matches.
     """
-    session = _live_session(db, code)
+    session = _live_session(db, code, http)
     member = next((m for m in session.members if m.id == member_id), None)
     if member is None:
         _fail(db, 404, NO_SUCH_MEMBER)
@@ -135,15 +187,18 @@ def update_restrictions(
 
 
 @router.get("/{code}", response_model=GroupSessionView)
-def get_session(code: str, at: datetime | None = None, db: Session = Depends(get_db)):
+def get_session(
+    code: str, http: Request, at: datetime | None = None, db: Session = Depends(get_db)
+):
     """A group, its members in join order, and where everyone can eat.
 
     `results` is exactly what POST /filters/group returns for the members'
     profiles (nickname as the name), checked at `at` (default now). It is
     empty until someone joins. `at` never changes whether the group has
-    expired. 404 if unknown or expired. Never includes tokens or token hashes.
+    expired. 404 if unknown or expired (429 if this client has had a 404 too
+    recently). Never includes tokens or token hashes.
     """
-    session = _live_session(db, code)
+    session = _live_session(db, code, http)
     profiles = [
         service.member_profile(m.nickname, m.restrictions) for m in session.members
     ]

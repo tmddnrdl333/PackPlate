@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import make_url, text
 
+from app.api import group_sessions as group_sessions_api
 from app.api.crowd import get_throttle
 from app.deps import get_db
 from app.main import app
@@ -90,6 +91,8 @@ def client(db):
     throttle = Throttle(60)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_throttle] = lambda: throttle
+    # Project 3, M1: fresh group-session limits, off unless a test turns them on.
+    group_sessions_api.reset_throttles(create_seconds=0, miss_seconds=0)
     yield TestClient(app)
     app.dependency_overrides.clear()
 
