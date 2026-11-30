@@ -88,7 +88,8 @@ function query(params: Record<string, string | undefined>): string {
 export const api = {
   freshness: () => request<Freshness>("/freshness"),
 
-  locations: () => request<LocationSummary[]>("/locations"),
+  locations: (at?: string) =>
+    request<LocationSummary[]>(`/locations${query({ at })}`),
 
   location: (id: number) => request<LocationDetail>(`/locations/${id}`),
 
@@ -104,8 +105,8 @@ export const api = {
       },
     ),
 
-  filterGroup: (profiles: Profile[]) =>
-    request<GroupLocation[]>("/filters/group", { profiles }),
+  filterGroup: (profiles: Profile[], at?: string) =>
+    request<GroupLocation[]>(`/filters/group${query({ at })}`, { profiles }),
 
   reportCrowd: (id: number, level: CrowdLevel) =>
     request<Crowd>(`/crowd/${id}`, { level }),
