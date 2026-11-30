@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from db.models import GroupMember, GroupSession
@@ -18,6 +18,20 @@ def add_session(
     return session
 
 
+def delete_expired(db: Session, at: datetime) -> int:
+    """Delete sessions expired at `at` (expires_at <= at) and commit.
+
+    Their members go too, through ON DELETE CASCADE. Returns how many sessions.
+    """
+    result = db.execute(
+        delete(GroupSession)
+        .where(GroupSession.expires_at <= at)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return result.rowcount
+
+
 def get_session(db: Session, code: str, lock: bool = False) -> GroupSession | None:
     """The session with `code`, expired or not.
 
@@ -27,6 +41,17 @@ def get_session(db: Session, code: str, lock: bool = False) -> GroupSession | No
     query = select(GroupSession).where(GroupSession.code == code)
     if lock:
         query = query.with_for_update()
+    return db.scalars(query).one_or_none()
+
+
+def member_with_token(db: Session, code: str, token_hash: str) -> GroupMember | None:
+    """The member of session `code` whose token hashes to `token_hash`, if any.
+
+    Uses the unique token_hash index, so it finds nothing without a real token.
+    """
+    query = select(GroupMember).where(
+        GroupMember.token_hash == token_hash, GroupMember.session_code == code
+    )
     return db.scalars(query).one_or_none()
 
 

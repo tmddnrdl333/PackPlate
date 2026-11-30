@@ -3,6 +3,7 @@
 // The types mirror backend/app/schemas/group_sessions.py. Nothing here touches
 // the network or React, so it runs under `npm test` as is. Imports use the .ts
 // extension (or are type-only) so Node can load this file without Next.
+import { errorMessage } from "./api.ts";
 import { sortByDistance } from "./campusDistance.ts";
 import { ALLERGENS, DIETS, toRequestProfile } from "./diet.ts";
 import type { Allergen, Diet, GroupLocation, Profile } from "./types";
@@ -212,6 +213,24 @@ export function isFull(session: GroupSessionView): boolean {
   return session.members.length >= session.max_members;
 }
 
+// What the "you" panel shows. `joinedId` is the member this page has just
+// joined as, if any: until a refresh lists that member, the panel says
+// "Joined, updating…" instead of offering the join form again, so a second
+// click can't create a second member. A membership saved earlier (not joined
+// on this page) that the group doesn't list shows the join form as before.
+export type YouPanelView = "member" | "updating" | "full" | "join";
+
+export function youPanelView(
+  session: GroupSessionView,
+  membership: Membership | null,
+  joinedId: number | null,
+): YouPanelView {
+  if (currentMember(session, membership)) return "member";
+  if (joinedId !== null && membership?.id === joinedId) return "updating";
+  if (isFull(session)) return "full";
+  return "join";
+}
+
 // --- Responses arriving out of order ----------------------------------------
 
 // Polls and saves overlap: a poll sent before a save can come back after it.
@@ -248,4 +267,54 @@ export function splitResults(
     everyone: ordered.filter((r) => r.everyone_fits),
     others: ordered.filter((r) => !r.everyone_fits),
   };
+}
+
+// --- Joining ----------------------------------------------------------------
+
+export type JoinOutcome =
+  | { status: "joined"; memberId: number; stored: boolean } // stored: false = storage blocked
+  | { status: "error"; message: string };
+
+// The whole join, start to finish: join, remember who you are, then wait for
+// one refresh. Resolves only after that refresh, so the form can reset its
+// button as soon as this returns. The refresh may not list the new member yet
+// (useGroupSession's refresh keeps the old data on failure and never
+// rejects), so the caller shows "Joined, updating…" for `memberId` until a
+// poll does (youPanelView). A failed refresh never undoes the join.
+export async function joinGroup(
+  input: { code: string; nickname: string; profile: Profile },
+  deps: {
+    join: (
+      code: string,
+      nickname: string,
+      restrictions: Restrictions,
+    ) => Promise<MemberJoined>;
+    remember: (membership: Membership) => boolean;
+    refresh: () => Promise<void>;
+  },
+): Promise<JoinOutcome> {
+  const nickname = input.nickname.trim();
+  if (!nickname) {
+    return {
+      status: "error",
+      message: "Enter a nickname so the group knows who you are.",
+    };
+  }
+  let joined: MemberJoined;
+  try {
+    joined = await deps.join(
+      input.code,
+      nickname,
+      toRestrictions(input.profile),
+    );
+  } catch (error) {
+    return { status: "error", message: errorMessage(error) };
+  }
+  const stored = deps.remember({ id: joined.id, token: joined.token });
+  try {
+    await deps.refresh();
+  } catch {
+    // keep the join; polling will show the new member
+  }
+  return { status: "joined", memberId: joined.id, stored };
 }

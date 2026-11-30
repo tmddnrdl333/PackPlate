@@ -4,7 +4,7 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**336 of 336** modules, classes, and functions have a description.
+**344 of 344** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
@@ -168,48 +168,75 @@ phone with a nickname and their own restrictions. There are no accounts: joining
 returns a member token, and only that token can change that member's
 restrictions. A session past its expires_at answers 404, like an unknown code.
 
+Rate limits, per client address, in memory like the crowd-report throttle:
+one new group per GROUP_CREATE_COOLDOWN_SECONDS, and a budget of lookups that
+answer 404 (GROUP_LOOKUP_MISS_BUDGET per GROUP_LOOKUP_MISS_WINDOW_SECONDS), so
+codes can't be guessed quickly. A few typos on shared campus Wi-Fi fit in the
+budget. Once it is used up, every lookup from that address (GET, join,
+update) answers 429 before the database is asked, for real and made-up codes
+alike, so a 429 says nothing about a code. Members are exempt: a request that
+carries a valid member token for that group (the X-Group-Member-Token header
+on GET, the body's token on update) is never limited, so polling keeps
+working. Over a limit: 429 with Retry-After.
+
 The "where can everyone eat" results are PackPlate's own group filter: GET calls
 api/filters.py filter_group with every member's profile, unchanged.
+
+### `reset_throttles`
+
+```python
+def reset_throttles(create_seconds: float=CREATE_COOLDOWN_SECONDS, miss_seconds: float=MISS_WINDOW_SECONDS, clock=time.monotonic, miss_budget: int=MISS_BUDGET) -> None
+```
+
+Start the rate limits afresh. Tests use this.
+
+`miss_seconds` is the length of the miss window. 0 seconds turns a limit off.
 
 ### `create_session`
 
 ```python
 @router.post('', response_model=SessionCreated, status_code=201)
-def create_session(db: Session=Depends(get_db))
+def create_session(http: Request, db: Session=Depends(get_db))
 ```
 
 Start a group. Returns its code; the group expires 24 hours from now.
+
+One group per client every GROUP_CREATE_COOLDOWN_SECONDS (429 otherwise).
+Expired groups, and their members, are deleted first: there is no
+separate cleanup job.
 
 ### `join_session`
 
 ```python
 @router.post('/{code}/members', response_model=MemberJoined, status_code=201)
-def join_session(code: str, request: JoinRequest, db: Session=Depends(get_db))
+def join_session(code: str, request: JoinRequest, http: Request, db: Session=Depends(get_db))
 ```
 
 Join a group with a nickname and your restrictions.
 
-404 if the group is unknown or expired; 409 if it is full or the nickname
-is taken (case-insensitive). The token in the response is the only way to
-change these restrictions later, and is never shown again.
+404 if the group is unknown or expired (429 once this client has used up
+its budget of 404s); 409 if it is full or the nickname is taken
+(case-insensitive). The token in the response is the only way to change
+these restrictions later, and is never shown again.
 
 ### `update_restrictions`
 
 ```python
 @router.post('/{code}/members/{member_id}/restrictions', response_model=SessionMember)
-def update_restrictions(code: str, member_id: int, request: UpdateRestrictionsRequest, db: Session=Depends(get_db))
+def update_restrictions(code: str, member_id: int, request: UpdateRestrictionsRequest, http: Request, db: Session=Depends(get_db))
 ```
 
 Replace your restrictions. Needs the token you got when you joined.
 
 404 if the group is unknown or expired, or the member isn't in it; 403 if
 the token isn't that member's. Nothing changes unless the token matches.
+A token of this group skips the 404 budget (429 otherwise once it is used).
 
 ### `get_session`
 
 ```python
 @router.get('/{code}', response_model=GroupSessionView)
-def get_session(code: str, at: datetime | None=None, db: Session=Depends(get_db))
+def get_session(code: str, http: Request, at: datetime | None=None, member_token: str | None=Header(None, alias=MEMBER_TOKEN_HEADER), db: Session=Depends(get_db))
 ```
 
 A group, its members in join order, and where everyone can eat.
@@ -217,7 +244,9 @@ A group, its members in join order, and where everyone can eat.
 `results` is exactly what POST /filters/group returns for the members'
 profiles (nickname as the name), checked at `at` (default now). It is
 empty until someone joins. `at` never changes whether the group has
-expired. 404 if unknown or expired. Never includes tokens or token hashes.
+expired. 404 if unknown or expired (429 once this client has used up its
+budget of 404s, unless X-Group-Member-Token is a member's token for this
+group, as on members' polls). Never includes tokens or token hashes.
 
 ## `app.api.locations`
 
@@ -393,6 +422,16 @@ def add_session(db: Session, code: str, created_at: datetime, expires_at: dateti
 
 Store a new session. Raises IntegrityError if the code is already used.
 
+### `delete_expired`
+
+```python
+def delete_expired(db: Session, at: datetime) -> int
+```
+
+Delete sessions expired at `at` (expires_at <= at) and commit.
+
+Their members go too, through ON DELETE CASCADE. Returns how many sessions.
+
 ### `get_session`
 
 ```python
@@ -403,6 +442,16 @@ The session with `code`, expired or not.
 
 lock=True holds the row until the transaction ends (SELECT ... FOR UPDATE),
 so two people joining at once are checked against the cap one at a time.
+
+### `member_with_token`
+
+```python
+def member_with_token(db: Session, code: str, token_hash: str) -> GroupMember | None
+```
+
+The member of session `code` whose token hashes to `token_hash`, if any.
+
+Uses the unique token_hash index, so it finds nothing without a real token.
 
 ### `add_member`
 
@@ -1092,7 +1141,7 @@ Source: [`backend/app/services/group_sessions.py`](../backend/app/services/group
 
 Shared group sessions (Project 3, M1): codes, member tokens, expiry, profiles.
 
-Pure functions, no database. The matching itself is PackPlate's own group
+Pure functions and the in-memory MissBudget, no database. The matching itself is PackPlate's own group
 filter (api/filters.py filter_group); nothing here decides what anyone can eat.
 
 ### `new_code`
@@ -1166,6 +1215,54 @@ def member_profile(nickname: str, restrictions: dict) -> Profile
 ```
 
 A stored member as a filter Profile, checked again by their schema.
+
+### `seconds_from_env`
+
+```python
+def seconds_from_env(name: str, default: float) -> float
+```
+
+A rate-limit length in seconds from the environment variable `name`.
+
+Must be a finite number >= 0 (0 turns the limit off). Anything else
+(not a number, inf, nan, negative) falls back to `default`, with a warning.
+
+### `count_from_env`
+
+```python
+def count_from_env(name: str, default: int) -> int
+```
+
+A whole number >= 0 from the environment variable `name`.
+
+Anything else (not a whole number, negative) falls back to `default`,
+with a warning.
+
+### class `MissBudget`
+
+At most `limit` lookups that lead nowhere per key in a fixed window.
+
+The window starts at a key's first miss and lasts `seconds`. Once `limit`
+misses are used, the key is blocked until the window ends. In memory only,
+like crowd.Throttle; `seconds` = 0 turns it off. Checking and recording are
+separate calls, so requests checked at the same moment can each pass and
+go a miss or two over the limit.
+
+#### `blocked`
+
+```python
+def blocked(self, key) -> float
+```
+
+0 if key may look up a code, else seconds until its window ends.
+
+#### `miss`
+
+```python
+def miss(self, key) -> None
+```
+
+Record a lookup that led nowhere.
 
 ## `app.services.hours`
 
@@ -1618,7 +1715,7 @@ Fields:
 A shared group, joined by its short code (Project 3, M1). Writer: backend.
 
 No accounts and no cleanup job: the API treats a session past expires_at as
-gone (404), and the row simply stays until someone deletes it.
+gone (404), and expired rows are deleted when the next session is created.
 
 Fields:
 

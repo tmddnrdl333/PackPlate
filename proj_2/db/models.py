@@ -281,7 +281,7 @@ class GroupSession(Base):
     """A shared group, joined by its short code (Project 3, M1). Writer: backend.
 
     No accounts and no cleanup job: the API treats a session past expires_at as
-    gone (404), and the row simply stays until someone deletes it.
+    gone (404), and expired rows are deleted when the next session is created.
     """
 
     __tablename__ = "group_sessions"

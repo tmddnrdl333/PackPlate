@@ -10,6 +10,7 @@ import {
   isFull,
   isGone,
   isValidCode,
+  joinGroup,
   loadMembership,
   normalizeCode,
   parseCodeInput,
@@ -19,9 +20,11 @@ import {
   shouldPoll,
   splitResults,
   toRestrictions,
+  youPanelView,
   type GroupSessionView,
 } from "../src/lib/groupSessions.ts";
 import type { GroupLocation } from "../src/lib/types.ts";
+import { ApiError } from "../src/lib/api.ts";
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -397,4 +400,159 @@ test("no results, no lists", () => {
     everyone: [],
     others: [],
   });
+});
+
+// Joining
+
+function joinDeps(overrides: Partial<Parameters<typeof joinGroup>[1]> = {}) {
+  const events: string[] = [];
+  const deps = {
+    join: async (code: string, nickname: string, restrictions: unknown) => {
+      events.push(`join ${code} ${nickname} ${JSON.stringify(restrictions)}`);
+      return { id: 7, nickname, token: "tok" };
+    },
+    remember: (m: { id: number; token: string }) => {
+      events.push(`remember ${m.id} ${m.token}`);
+      return true;
+    },
+    refresh: async () => {
+      events.push("refresh");
+    },
+    ...overrides,
+  };
+  return { events, deps };
+}
+
+test("join: joins with the trimmed nickname and full form, remembers, then refreshes", async () => {
+  const { events, deps } = joinDeps();
+  const outcome = await joinGroup(
+    {
+      code: "K7MP3Q",
+      nickname: "  Kevin ",
+      profile: { avoid: ["nuts"], diets: [] },
+    },
+    deps,
+  );
+  assert.deepEqual(outcome, { status: "joined", memberId: 7, stored: true });
+  assert.deepEqual(events, [
+    `join K7MP3Q Kevin ${JSON.stringify({ ...NO_RESTRICTIONS, avoid: ["nuts"] })}`,
+    "remember 7 tok",
+    "refresh",
+  ]);
+});
+
+test("join: resolves only after the refresh, so the button resets with the member shown", async () => {
+  let finishRefresh = () => {};
+  const { deps } = joinDeps({
+    refresh: () => new Promise<void>((resolve) => (finishRefresh = resolve)),
+  });
+  let settled = false;
+  const pending = joinGroup(
+    { code: "K7MP3Q", nickname: "Kevin", profile: { avoid: [], diets: [] } },
+    deps,
+  ).then((outcome) => {
+    settled = true;
+    return outcome;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(settled, false); // still waiting on the refresh
+  finishRefresh();
+  assert.deepEqual(await pending, {
+    status: "joined",
+    memberId: 7,
+    stored: true,
+  });
+});
+
+test("join: a failed refresh still counts as joined", async () => {
+  const { deps } = joinDeps({
+    refresh: async () => {
+      throw new Error("offline");
+    },
+  });
+  const outcome = await joinGroup(
+    { code: "K7MP3Q", nickname: "Kevin", profile: { avoid: [], diets: [] } },
+    deps,
+  );
+  assert.deepEqual(outcome, { status: "joined", memberId: 7, stored: true });
+});
+
+test("join: blocked storage is reported, but the join stands", async () => {
+  const { deps } = joinDeps({ remember: () => false });
+  const outcome = await joinGroup(
+    { code: "K7MP3Q", nickname: "Kevin", profile: { avoid: [], diets: [] } },
+    deps,
+  );
+  assert.deepEqual(outcome, { status: "joined", memberId: 7, stored: false });
+});
+
+test("join: a server error is returned as its message, with nothing remembered", async () => {
+  const { events, deps } = joinDeps({
+    join: async () => {
+      throw new ApiError("That nickname is taken.", 409, null);
+    },
+  });
+  const outcome = await joinGroup(
+    { code: "K7MP3Q", nickname: "Sam", profile: { avoid: [], diets: [] } },
+    deps,
+  );
+  assert.deepEqual(outcome, {
+    status: "error",
+    message: "That nickname is taken.",
+  });
+  assert.deepEqual(events, []);
+});
+
+test("join: a blank nickname never reaches the server", async () => {
+  const { events, deps } = joinDeps();
+  const outcome = await joinGroup(
+    { code: "K7MP3Q", nickname: "   ", profile: { avoid: [], diets: [] } },
+    deps,
+  );
+  assert.equal(outcome.status, "error");
+  assert.deepEqual(events, []);
+});
+
+// The "you" panel after joining
+
+const ME = { id: 7, token: "tok" };
+
+test("panel: joined but not listed yet says updating, never the join form", () => {
+  assert.equal(youPanelView(session([1, 2]), ME, 7), "updating");
+});
+
+test("panel: updating even if the stale list looks full", () => {
+  const ten = session([1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+  assert.equal(youPanelView(ten, ME, 7), "updating");
+});
+
+test("panel: once a refresh lists the new member, it is theirs", () => {
+  assert.equal(youPanelView(session([1, 2, 7]), ME, 7), "member");
+  assert.equal(youPanelView(session([1, 2, 7]), ME, null), "member");
+});
+
+test("panel: a saved membership the group doesn't list still offers the form", () => {
+  // Not joined on this page (say, from an old database): join again.
+  assert.equal(youPanelView(session([1, 2]), ME, null), "join");
+  assert.equal(youPanelView(session([1, 2]), { id: 9, token: "x" }, 7), "join");
+});
+
+test("panel: after the token is forgotten, the join form comes back", () => {
+  assert.equal(youPanelView(session([1, 2, 7]), null, 7), "join");
+});
+
+test("panel: not joined shows the form, or full when the group is", () => {
+  assert.equal(youPanelView(session([1, 2]), null, null), "join");
+  const ten = session([1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+  assert.equal(youPanelView(ten, null, null), "full");
+});
+
+test("join: a refresh that doesn't list you yet still returns the new member id", async () => {
+  const { deps } = joinDeps({ refresh: async () => {} }); // like a stale poll
+  const outcome = await joinGroup(
+    { code: "K7MP3Q", nickname: "Kevin", profile: { avoid: [], diets: [] } },
+    deps,
+  );
+  assert.ok(outcome.status === "joined");
+  assert.equal(youPanelView(session([1, 2]), ME, outcome.memberId), "updating");
 });
