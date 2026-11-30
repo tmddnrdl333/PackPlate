@@ -15,10 +15,12 @@ import {
   groupPath,
   isFull,
   isValidCode,
+  joinGroup,
   profileFromMember,
   splitResults,
   toRestrictions,
   type GroupSessionView,
+  type JoinOutcome,
   type SessionMember,
 } from "@/lib/groupSessions";
 import { useHydrated, useSavedProfile } from "@/lib/profileStore";
@@ -86,13 +88,11 @@ function ShareBox({ session }: { session: GroupSessionView }) {
 // --- Joining and editing ----------------------------------------------------
 
 function JoinForm({
-  code,
   initial,
-  onJoined,
+  join,
 }: {
-  code: string;
   initial: Profile;
-  onJoined: (id: number, token: string) => void;
+  join: (nickname: string, profile: Profile) => Promise<JoinOutcome>;
 }) {
   const [nickname, setNickname] = useState(initial.name ?? "");
   const [profile, setProfile] = useState<Profile>(initial);
@@ -101,20 +101,13 @@ function JoinForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const name = nickname.trim();
-    if (!name) {
-      setProblem("Enter a nickname so the group knows who you are.");
-      return;
-    }
     setBusy(true);
     setProblem(null);
-    try {
-      const joined = await groupApi.join(code, name, toRestrictions(profile));
-      onJoined(joined.id, joined.token);
-    } catch (error) {
-      setProblem(errorMessage(error));
-      setBusy(false);
-    }
+    // Resolves once the refresh listing the new member has landed, so the
+    // button never sits on "Joining…" waiting for the next poll.
+    const outcome = await join(nickname, profile);
+    setBusy(false);
+    if (outcome.status === "error") setProblem(outcome.message);
   }
 
   return (
@@ -293,15 +286,18 @@ function YouPanel({
       {notice ? <p className="banner banner-warn">{notice}</p> : null}
       {hydrated ? (
         <JoinForm
-          code={session.code}
           initial={saved}
-          onJoined={(id, token) => {
-            if (!remember({ id, token })) {
+          join={async (nickname, profile) => {
+            const outcome = await joinGroup(
+              { code: session.code, nickname, profile },
+              { join: groupApi.join, remember, refresh },
+            );
+            if (outcome.status === "joined" && !outcome.stored) {
               setNotice(
                 "Your browser blocked saving this group, so you can edit your restrictions only until you close this page.",
               );
             }
-            void refresh();
+            return outcome;
           }}
         />
       ) : null}
