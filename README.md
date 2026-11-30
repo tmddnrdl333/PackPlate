@@ -104,8 +104,12 @@ marks safe for them, on **at least 90% of student-days**.
   loop's claim is narrowed to goals some location can reach.
 - **Safe, hand check:** 0 misses in 44 decided rows means the true miss rate
   is at most 6.6% (95% confidence), not that it's 0. It was read by Claude
-  (AI) with the original team's loop 2 rules, and is **pending a team
-  member's confirmation**. It samples dishes from `met` plans only.
+  (AI) with the original team's loop 2 rules, then **re-checked by a team
+  member** (2026-11-29). The re-check also looked up the suppliers' product
+  and spec information for the 6 unclear rows. None could be settled, so all
+  6 stay unclear. One (a pesto with Pecorino Romano, which PDO rules make
+  with lamb rennet) is likely not vegetarian. It samples dishes from `met`
+  plans only.
 - **Students:** 200 simulated students, **not real ones**. Each has at least
   one restriction, drawn at the same published rates as the loop 1 and loop 2
   evals below. Each student keeps one goal and calorie limit for six days.
