@@ -21,7 +21,6 @@ api/filters.py filter_group with every member's profile, unchanged.
 """
 
 import math
-import os
 import time
 from datetime import UTC, datetime
 from typing import NoReturn
@@ -57,9 +56,10 @@ NOT_YOUR_MEMBER = "You can only change your own restrictions."
 # The unique index behind NICKNAME_TAKEN (db/models.py GroupMember).
 NICKNAME_CONSTRAINT = "uq_group_members_session_nickname"
 
-CREATE_COOLDOWN_SECONDS = float(os.getenv("GROUP_CREATE_COOLDOWN_SECONDS", "5"))
-MISS_BUDGET = int(os.getenv("GROUP_LOOKUP_MISS_BUDGET", "5"))
-MISS_WINDOW_SECONDS = float(os.getenv("GROUP_LOOKUP_MISS_WINDOW_SECONDS", "60"))
+# Bad values (not a number, inf, nan, negative) fall back to these defaults.
+CREATE_COOLDOWN_SECONDS = service.seconds_from_env("GROUP_CREATE_COOLDOWN_SECONDS", 5)
+MISS_BUDGET = service.count_from_env("GROUP_LOOKUP_MISS_BUDGET", 5)
+MISS_WINDOW_SECONDS = service.seconds_from_env("GROUP_LOOKUP_MISS_WINDOW_SECONDS", 60)
 MEMBER_TOKEN_HEADER = "X-Group-Member-Token"
 _create_limit: list[Throttle] = []
 _miss_budget: list[service.MissBudget] = []

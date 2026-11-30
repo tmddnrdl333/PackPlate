@@ -4,7 +4,7 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**342 of 342** modules, classes, and functions have a description.
+**344 of 344** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
@@ -1215,6 +1215,28 @@ def member_profile(nickname: str, restrictions: dict) -> Profile
 ```
 
 A stored member as a filter Profile, checked again by their schema.
+
+### `seconds_from_env`
+
+```python
+def seconds_from_env(name: str, default: float) -> float
+```
+
+A rate-limit length in seconds from the environment variable `name`.
+
+Must be a finite number >= 0 (0 turns the limit off). Anything else
+(not a number, inf, nan, negative) falls back to `default`, with a warning.
+
+### `count_from_env`
+
+```python
+def count_from_env(name: str, default: int) -> int
+```
+
+A whole number >= 0 from the environment variable `name`.
+
+Anything else (not a whole number, negative) falls back to `default`,
+with a warning.
 
 ### class `MissBudget`
 

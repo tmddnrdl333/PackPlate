@@ -6,12 +6,17 @@ filter (api/filters.py filter_group); nothing here decides what anyone can eat.
 
 import hashlib
 import hmac
+import logging
+import math
+import os
 import secrets
 import threading
 import time
 from datetime import datetime, timedelta
 
 from app.schemas.filters import MAX_PROFILES, Profile
+
+log = logging.getLogger(__name__)
 
 # No 0/O, 1/I/L: a code read off a friend's screen can't be mistyped as another.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -63,6 +68,44 @@ def to_restrictions(profile: Profile) -> dict:
 def member_profile(nickname: str, restrictions: dict) -> Profile:
     """A stored member as a filter Profile, checked again by their schema."""
     return Profile.model_validate({**restrictions, "name": nickname})
+
+
+def seconds_from_env(name: str, default: float) -> float:
+    """A rate-limit length in seconds from the environment variable `name`.
+
+    Must be a finite number >= 0 (0 turns the limit off). Anything else
+    (not a number, inf, nan, negative) falls back to `default`, with a warning.
+    """
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value < 0:
+        log.warning("%s=%r is not a number >= 0; using %s", name, raw, default)
+        return default
+    return value
+
+
+def count_from_env(name: str, default: int) -> int:
+    """A whole number >= 0 from the environment variable `name`.
+
+    Anything else (not a whole number, negative) falls back to `default`,
+    with a warning.
+    """
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = -1
+    if value < 0:
+        log.warning("%s=%r is not a whole number >= 0; using %s", name, raw, default)
+        return default
+    return value
 
 
 class MissBudget:
