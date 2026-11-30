@@ -18,6 +18,7 @@ import math
 import os
 import time
 from datetime import UTC, datetime
+from typing import NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
@@ -47,6 +48,8 @@ FULL = f"This group is full ({service.MAX_MEMBERS} people)."
 NICKNAME_TAKEN = "That nickname is taken."
 NO_SUCH_MEMBER = "That person isn't in this group."
 NOT_YOUR_MEMBER = "You can only change your own restrictions."
+# The unique index behind NICKNAME_TAKEN (db/models.py GroupMember).
+NICKNAME_CONSTRAINT = "uq_group_members_session_nickname"
 
 CREATE_COOLDOWN_SECONDS = float(os.getenv("GROUP_CREATE_COOLDOWN_SECONDS", "5"))
 MISS_COOLDOWN_SECONDS = float(os.getenv("GROUP_LOOKUP_MISS_COOLDOWN_SECONDS", "2"))
@@ -70,7 +73,9 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _fail(db: Session, status: int, detail: str, headers: dict | None = None):
+def _fail(
+    db: Session, status: int, detail: str, headers: dict | None = None
+) -> NoReturn:
     db.rollback()  # ends the transaction, releasing any row lock
     raise HTTPException(status_code=status, detail=detail, headers=headers)
 
@@ -88,6 +93,12 @@ def _limit(db: Session, kind: str, http: Request):
             f"second{'' if seconds == 1 else 's'}.",
             {"Retry-After": str(seconds)},
         )
+
+
+def _violated(error: IntegrityError) -> str | None:
+    """The name of the constraint behind an IntegrityError, if the driver says."""
+    diag = getattr(error.orig, "diag", None)
+    return getattr(diag, "constraint_name", None)
 
 
 def _live_session(
@@ -149,8 +160,11 @@ def join_session(
             service.to_restrictions(request.restrictions),
             service.hash_token(token),
         )
-    except IntegrityError:
-        _fail(db, 409, NICKNAME_TAKEN)
+    except IntegrityError as error:
+        if _violated(error) == NICKNAME_CONSTRAINT:
+            _fail(db, 409, NICKNAME_TAKEN)
+        db.rollback()
+        raise  # anything else is a real fault (500), not a taken nickname
     return {"id": member.id, "nickname": member.nickname, "token": token}
 
 
