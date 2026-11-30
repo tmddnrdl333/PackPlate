@@ -19,8 +19,8 @@ dining hours, menus, and nutrition from every campus dining location in one
 place and filters the menus by allergies, diets (vegetarian, vegan, halal),
 and nutrition goals. On top of that, students can now **plan a day's meals to
 a protein goal**, **join a group from their own phones** to find where
-everyone can eat, and **see every location on a campus map** sorted by walking
-distance.
+everyone can eat, **see every location on a campus map** sorted by walking
+distance, and ask **"What should I eat now?"** for a one-tap answer.
 
 <!-- Project 3 feature walk-through (2-5 min): link goes here. -->
 
@@ -37,6 +37,7 @@ is ours: **[see the whole delta](https://github.com/tmddnrdl333/PackPlate/compar
 | **M1** | **Shared group sessions:** start a group, share a link, and each friend adds their own restrictions from their own phone. Results refresh live. | **Eat as a group** → Start a group | [p3-m1-group-sessions.md](proj_2/docs/p3-m1-group-sessions.md) |
 | **M2** | **Daily meal planner:** pick dishes from one location that reach a protein goal under a calorie limit, using only dishes that fit the student's diet | **Plan my day** | [p3-m2-meal-planner.md](proj_2/docs/p3-m2-meal-planner.md) |
 | **M3** | **Campus map and walking distance:** every location on a map, and group and planner results sorted by walking time | **Campus map** | [p3-m3-campus-map.md](proj_2/docs/p3-m3-campus-map.md) |
+| **M4** | **"What should I eat now?":** one tap picks an open location with dishes that fit you on the current meal, ranked by walking distance and crowd, then opens its menu with only your matches | **Home** → What should I eat now? | [p3-m4-eat-now.md](proj_2/docs/p3-m4-eat-now.md) |
 
 **How we built on their code:**
 
@@ -53,7 +54,7 @@ is ours: **[see the whole delta](https://github.com/tmddnrdl333/PackPlate/compar
 
 - **Old:** all **317** of the original team's tests still pass (backend 84,
   ingestion 85, evals 148).
-- **New:** **374** tests:
+- **New:** **402** tests:
 
   | Milestone | New tests |
   |---|---|
@@ -61,6 +62,7 @@ is ours: **[see the whole delta](https://github.com/tmddnrdl333/PackPlate/compar
   | M1 | 102 backend + 53 frontend |
   | M2 | 106 backend |
   | M3 | 2 backend + 50 frontend |
+  | M4 | 28 frontend |
 
 **Run it:** follow [INSTALL.md](INSTALL.md), then run
 `alembic -c db/alembic.ini upgrade head` from `proj_2/`. Project 3 adds
@@ -200,7 +202,7 @@ use a word list: a person read the ingredients of 50 random "fits" answers.
 |---|---|
 | [Why PackPlate](proj_2/docs/why.md) | The problem, who it's for, and the evidence that it works |
 | [How to use it](proj_2/docs/how.md) | Worked examples: the website, the API, and common developer tasks |
-| [Project 3 docs](proj_2/docs/) | `p3-m0` … `p3-m3`: what each Project 3 milestone adds, how to try it, and its tests |
+| [Project 3 docs](proj_2/docs/) | `p3-m0` … `p3-m4`: what each Project 3 milestone adds, how to try it, and its tests |
 | [Code reference](proj_2/docs/reference.md) | Every module, class, and function, generated from the code |
 | [HTTP API](proj_2/docs/api.md) | Every endpoint and data model, generated from the API |
 | [Install](INSTALL.md) | Getting PackPlate running on your machine |
