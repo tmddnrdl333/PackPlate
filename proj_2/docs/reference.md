@@ -4,7 +4,7 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**306 of 306** modules, classes, and functions have a description.
+**336 of 336** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
