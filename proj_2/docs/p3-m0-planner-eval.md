@@ -132,10 +132,14 @@ with seed 2026 from the 2,109 pairs in usable `met` plans. 49 more pairs had no
 ingredient text and couldn't be drawn.
 
 **Who read it:** Claude (an AI assistant) read every row on 2026-11-26, using
-the original team's loop 2 rules. A team member (the P3 M2 author offered in
-review) will re-read the 6 unclear rows and spot-check the rest, then edit the
-sheet if they disagree and rerun the eval. **AI-assisted, pending human
-confirmation.**
+the original team's loop 2 rules. A team member (the P3 M2 author) re-checked
+the 6 unclear rows on 2026-11-29. Going beyond the label, the re-check looked
+up the likely supplier products (Basic American Foods potatoes, a Knorr
+Professional vegetable base, Cortona/Seviroli stuffed shells, and a foodservice
+pesto) and the rules for the named cheeses. No supplier states its enzyme,
+flavoring, or emulsifier source, so **all 6 stay `unclear`**, and none is
+`missed`. The evidence for each row is in the sheet's `note` column, and the
+results are unchanged.
 
 **Limit:** pairs are drawn only from `met` plans. The page also shows
 `short` plans, mostly on vegetarian and vegan days, and those dishes aren't
@@ -158,6 +162,16 @@ Romano and Parmesan enzymes); Hearty Plant-Powered Shepherd's Pie and Indian
 Butter Chicken (halal: natural flavor); Cumin Black Beans (vegan: natural
 flavor in the vegetable base). If all 6 were really misses, Safe would be
 missed.
+
+**The one to watch: the Mediterranean Panini.** Its pesto lists *Pecorino
+Romano*. PDO Pecorino Romano must be made with lamb rennet
+(EU Reg. 1030/2009), and the closest foodservice pesto we found says
+"imported Pecorino Romano". We couldn't confirm that exact product, so the row
+stays `unclear`. Still, it is likely a dish NC State tags Vegetarian that
+isn't, for vegetarians who avoid animal rennet. This is NC State's tag, not a
+planner error. The next loop could add Pecorino Romano and Parmigiano Reggiano
+to the ingredient scanner's vegetarian words, as the original team did after
+their loop 1.
 
 ### Spiral review: descope, and warn
 
