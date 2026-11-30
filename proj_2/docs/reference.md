@@ -4,7 +4,7 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**337 of 337** modules, classes, and functions have a description.
+**338 of 338** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
@@ -194,6 +194,8 @@ def create_session(http: Request, db: Session=Depends(get_db))
 Start a group. Returns its code; the group expires 24 hours from now.
 
 One group per client every GROUP_CREATE_COOLDOWN_SECONDS (429 otherwise).
+Expired groups, and their members, are deleted first: there is no
+separate cleanup job.
 
 ### `join_session`
 
@@ -409,6 +411,16 @@ def add_session(db: Session, code: str, created_at: datetime, expires_at: dateti
 ```
 
 Store a new session. Raises IntegrityError if the code is already used.
+
+### `delete_expired`
+
+```python
+def delete_expired(db: Session, at: datetime) -> int
+```
+
+Delete sessions expired at `at` (expires_at <= at) and commit.
+
+Their members go too, through ON DELETE CASCADE. Returns how many sessions.
 
 ### `get_session`
 
@@ -1635,7 +1647,7 @@ Fields:
 A shared group, joined by its short code (Project 3, M1). Writer: backend.
 
 No accounts and no cleanup job: the API treats a session past expires_at as
-gone (404), and the row simply stays until someone deletes it.
+gone (404), and expired rows are deleted when the next session is created.
 
 Fields:
 

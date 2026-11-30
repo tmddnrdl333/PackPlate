@@ -105,9 +105,12 @@ def create_session(http: Request, db: Session = Depends(get_db)):
     """Start a group. Returns its code; the group expires 24 hours from now.
 
     One group per client every GROUP_CREATE_COOLDOWN_SECONDS (429 otherwise).
+    Expired groups, and their members, are deleted first: there is no
+    separate cleanup job.
     """
     _limit(db, "create", http)
     now = _now()
+    sessions_repo.delete_expired(db, now)
     for _ in range(CODE_ATTEMPTS):
         try:
             session = sessions_repo.add_session(

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from db.models import GroupMember, GroupSession
@@ -16,6 +16,20 @@ def add_session(
     db.add(session)
     db.commit()
     return session
+
+
+def delete_expired(db: Session, at: datetime) -> int:
+    """Delete sessions expired at `at` (expires_at <= at) and commit.
+
+    Their members go too, through ON DELETE CASCADE. Returns how many sessions.
+    """
+    result = db.execute(
+        delete(GroupSession)
+        .where(GroupSession.expires_at <= at)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return result.rowcount
 
 
 def get_session(db: Session, code: str, lock: bool = False) -> GroupSession | None:

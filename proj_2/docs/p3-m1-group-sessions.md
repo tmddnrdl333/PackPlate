@@ -41,7 +41,7 @@ of asking him to join again.
 |---|---|
 | Matching | `GET /group-sessions/{code}` calls PackPlate's own `filter_group` (`api/filters.py`) with every member's profile, nickname as the name. Their matching logic is unchanged, and a test compares the results with the real `POST /filters/group`. |
 | Codes | 6 characters with no look-alikes (no 0/O or 1/I/L), case-insensitive. A clash on create draws a new code. |
-| Expiry | 24 hours after creation, checked on every request. An expired or unknown code returns 404. There is no cleanup job. |
+| Expiry | 24 hours after creation, checked on every request. An expired or unknown code returns 404. There is no cleanup job: creating a group first deletes every expired group and its members. |
 | Cap | 10 members, PackPlate's `MAX_PROFILES`. Joining locks the session row, so two people joining at once can't both take the last place. |
 | Nicknames | Unique per group, ignoring case and leading or trailing spaces, which are trimmed: " sam " matches "Sam", but "Sam K" and "SamK" are different. A duplicate returns 409 "That nickname is taken." |
 | Editing | No accounts. Joining returns a member token, kept with the member id in the browser's localStorage under the group code. Only that token can change that member's restrictions (403 otherwise). Each save sends the full form and replaces all restrictions. |

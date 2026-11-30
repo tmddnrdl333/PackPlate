@@ -150,6 +150,8 @@ location with no menu that day gets a "none" plan).
 Start a group. Returns its code; the group expires 24 hours from now.
 
 One group per client every GROUP_CREATE_COOLDOWN_SECONDS (429 otherwise).
+Expired groups, and their members, are deleted first: there is no
+separate cleanup job.
 
 | Response | Body |
 |---|---|
