@@ -11,7 +11,13 @@ import {
   withCurrentMeal,
 } from "@/lib/eatNow";
 import { formatTime } from "@/lib/format";
-import { campusClock, currentMatches, mealAt, type Meal } from "@/lib/mealTime";
+import {
+  bestMenu,
+  campusClock,
+  currentMatches,
+  mealAt,
+  type Meal,
+} from "@/lib/mealTime";
 import { useHydrated, useSavedProfile } from "@/lib/profileStore";
 import { CrowdBadge, StatusPill } from "./Badges";
 import { StateMessage } from "./StateMessage";
@@ -23,10 +29,16 @@ type Search =
       status: "done";
       result: ReturnType<typeof recommendLocation>;
       meal: Meal;
+      tab: string | null; // the recommended location's menu with the most matches
+      constrained: boolean; // whether a diet was saved when this search ran
     };
 
+// The browser's own timeout doesn't count time spent on the permission
+// prompt, so an unanswered prompt would hang the search. Give up after this.
+const LOCATION_WAIT_MS = 6_000;
+
 function getPosition(): Promise<Coordinates | null> {
-  return new Promise((resolve) => {
+  const ask = new Promise<Coordinates | null>((resolve) => {
     if (!navigator.geolocation) {
       resolve(null);
       return;
@@ -37,6 +49,10 @@ function getPosition(): Promise<Coordinates | null> {
       { timeout: 5_000, maximumAge: 60_000 },
     );
   });
+  const giveUp = new Promise<null>((resolve) =>
+    setTimeout(() => resolve(null), LOCATION_WAIT_MS),
+  );
+  return Promise.race([ask, giveUp]);
 }
 
 export function EatNow() {
@@ -61,35 +77,46 @@ export function EatNow() {
       // The group filter counts matches across all of today's menus. Recount
       // the open locations for the meal being served now, so lunch never
       // recommends a place whose only matches are at dinner.
-      const counts = new Map(
-        await Promise.all(
-          openWithMatches(locations, matches).map(
-            async (location) =>
-              [
-                location.id,
-                currentMatches(
-                  await api.filterMenus(location.id, [profile], date),
-                  meal,
-                ),
-              ] as const,
-          ),
+      const candidates = openWithMatches(locations, matches);
+      const checked = await Promise.allSettled(
+        candidates.map((location) =>
+          api.filterMenus(location.id, [profile], date),
         ),
+      );
+      // One location's menu failing shouldn't sink the answer: it just
+      // counts as no match. Only fail when every check did.
+      if (
+        candidates.length > 0 &&
+        checked.every((c) => c.status === "rejected")
+      ) {
+        throw (checked[0] as PromiseRejectedResult).reason;
+      }
+      const counts = new Map<number, number>();
+      const tabs = new Map<number, string | null>();
+      checked.forEach((c, i) => {
+        if (c.status !== "fulfilled") return;
+        counts.set(candidates[i].id, currentMatches(c.value, meal));
+        tabs.set(candidates[i].id, bestMenu(c.value, meal));
+      });
+      const result = recommendLocation(
+        locations,
+        withCurrentMeal(matches, counts),
+        origin,
       );
       setSearch({
         status: "done",
-        result: recommendLocation(
-          locations,
-          withCurrentMeal(matches, counts),
-          origin,
-        ),
+        result,
         meal,
+        tab: result ? (tabs.get(result.location.id) ?? null) : null,
+        constrained,
       });
     } catch (error) {
       setSearch({ status: "error", message: errorMessage(error) });
     }
   }
 
-  const result = search.status === "done" ? search.result : null;
+  const done = search.status === "done" ? search : null;
+  const result = done?.result ?? null;
   return (
     <section className="panel stack" aria-label="Dining recommendation">
       <div className="button-row">
@@ -110,8 +137,8 @@ export function EatNow() {
         )}
         {search.status === "done" && !result && (
           <StateMessage kind="empty">
-            No open location has a confirmed match on the current{" "}
-            {search.meal.toLowerCase()} menu.
+            No open location has a confirmed match on the menus served now (
+            {search.meal.toLowerCase()}).
           </StateMessage>
         )}
         {result && (
@@ -131,16 +158,15 @@ export function EatNow() {
               <CrowdBadge crowd={result.location.crowd} />
             </div>
             <p>
-              {result.fitCount}{" "}
-              {result.fitCount === 1 ? "item matches" : "items match"} on the
-              current{" "}
-              {search.status === "done" ? search.meal.toLowerCase() : ""} menu.
+              {done?.constrained
+                ? `${result.fitCount} ${result.fitCount === 1 ? "item matches" : "items match"} your diet on the menus served now.`
+                : `${result.fitCount} ${result.fitCount === 1 ? "item" : "items"} on the menus served now. Set your diet to see which fit you.`}
             </p>
             <div className="row-links">
               <Link
-                href={`/menus?location=${result.location.id}${constrained ? "&matches=confirmed" : ""}`}
+                href={`/menus?location=${result.location.id}${done?.constrained ? "&matches=confirmed" : ""}${done?.tab ? `&meal=${encodeURIComponent(done.tab)}` : ""}`}
               >
-                {constrained ? "View matching menu" : "View menu"}
+                {done?.constrained ? "View matching menu" : "View menu"}
               </Link>
             </div>
           </div>

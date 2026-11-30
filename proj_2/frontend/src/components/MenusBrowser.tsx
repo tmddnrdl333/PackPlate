@@ -40,10 +40,12 @@ function MenuDay({
   detail,
   profile,
   visibility,
+  initialMeal,
 }: {
   detail: LocationDetail;
   profile: Profile | null;
   visibility: MenuVisibility;
+  initialMeal: string | null;
 }) {
   const today = detail.today.date;
   const dates = [...new Set(detail.menus.map((menu) => menu.date))];
@@ -99,6 +101,7 @@ function MenuDay({
         <MenuView
           menus={menus.data}
           visibility={profile ? visibility : "all"}
+          initialMeal={initialMeal}
         />
       )}
     </>
@@ -110,10 +113,12 @@ function LocationMenus({
   location,
   profile,
   visibility,
+  initialMeal,
 }: {
   location: LocationSummary;
   profile: Profile | null;
   visibility: MenuVisibility;
+  initialMeal: string | null;
 }) {
   const detail = useAsync(
     () => api.location(location.id),
@@ -130,7 +135,12 @@ function LocationMenus({
   if (!detail.data)
     return <StateMessage kind="loading">Loading menu…</StateMessage>;
   return (
-    <MenuDay detail={detail.data} profile={profile} visibility={visibility} />
+    <MenuDay
+      detail={detail.data}
+      profile={profile}
+      visibility={visibility}
+      initialMeal={initialMeal}
+    />
   );
 }
 
@@ -140,11 +150,13 @@ function LocationPanel({
   defaultOpen,
   profile,
   visibility,
+  initialMeal,
 }: {
   location: LocationSummary;
   defaultOpen: boolean;
   profile: Profile | null;
   visibility: MenuVisibility;
+  initialMeal: string | null;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = `menu-panel-${location.id}`;
@@ -186,6 +198,7 @@ function LocationPanel({
             location={location}
             profile={profile}
             visibility={visibility}
+            initialMeal={initialMeal}
           />
         </div>
       ) : null}
@@ -196,9 +209,11 @@ function LocationPanel({
 export function MenusBrowser({
   initialLocationId,
   initialVisibility,
+  initialMeal = null,
 }: {
   initialLocationId: number | null;
   initialVisibility: MenuVisibility;
+  initialMeal?: string | null; // a meal tab to open for the linked location
 }) {
   const locations = useAsync(api.locations, "locations");
   const saved = useSavedProfile();
@@ -220,6 +235,7 @@ export function MenusBrowser({
         defaultOpen={location.id === initialLocationId}
         profile={profile}
         visibility={visibility}
+        initialMeal={location.id === initialLocationId ? initialMeal : null}
       />
     ));
   }

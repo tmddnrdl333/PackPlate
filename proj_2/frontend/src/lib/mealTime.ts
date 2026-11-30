@@ -1,10 +1,11 @@
-// Which meal is being served now, in campus time.
+// Which meal is being served now, in campus time, and which of a location's
+// menus that means.
 //
-// This is the rule the Menus page already used to open the current meal's tab
-// (MenuView): before 10:30 is breakfast, before 4:00 pm is lunch, then dinner.
-// NC State publishes no meal times, so it is a rule of thumb. It lives here so
-// the "What should I eat now?" recommendation (P3 M4) counts matches for the
-// same meal the menu link then opens.
+// The meal clock is the rule the Menus page already used to open the current
+// meal's tab (MenuView): before 10:30 is breakfast, before 4:00 pm is lunch,
+// then dinner. NC State publishes no meal times, so it is a rule of thumb. It
+// lives here so the "What should I eat now?" recommendation (P3 M4) counts the
+// same menus the menu link then opens.
 import type { ItemResult } from "./types";
 
 export type Meal = "Breakfast" | "Lunch" | "Dinner";
@@ -12,16 +13,10 @@ export type Meal = "Breakfast" | "Lunch" | "Dinner";
 export const BREAKFAST_ENDS = 10 * 60 + 30; // minutes after midnight
 export const LUNCH_ENDS = 16 * 60;
 
-// Menus NC State serves only at one time of day. Any other menu name, like
-// "Daily" or "Gluten Friendly", is treated as served all day.
-const TIMED = new Set([
-  "breakfast",
-  "brunch",
-  "lunch",
-  "dinner",
-  "late night",
-  "night owl",
-]);
+// Menus NC State serves all day next to the meal menus.
+const ALL_DAY = new Set(["daily", "gluten friendly"]);
+
+const norm = (meal: string) => meal.trim().toLowerCase();
 
 /** Today's date (YYYY-MM-DD) and minutes after midnight, on campus (Raleigh). */
 export function campusClock(at: Date = new Date()): {
@@ -50,34 +45,70 @@ export function mealAt(minutes: number): Meal {
   return "Dinner";
 }
 
-/** Whether a menu with this meal name is being served during `now`. */
-export function servedDuring(menuMeal: string, now: Meal): boolean {
-  const meal = menuMeal.trim().toLowerCase();
-  if (meal === now.toLowerCase()) return true;
-  if (meal === "brunch") return now !== "Dinner"; // weekend brunch replaces both
-  return !TIMED.has(meal); // all-day menus are always served
+/** A menu for this meal: its own name, or weekend brunch for breakfast and lunch. */
+export function isMealMenu(menuMeal: string, now: Meal): boolean {
+  const meal = norm(menuMeal);
+  return meal === now.toLowerCase() || (meal === "brunch" && now !== "Dinner");
+}
+
+export function isAllDayMenu(menuMeal: string): boolean {
+  return ALL_DAY.has(norm(menuMeal));
 }
 
 /**
- * How many items on the menus served during `now` fit the profile.
+ * The menus one open location is serving during `now`, in their given order.
+ *
+ * - It has a menu for this meal: that menu, plus its all-day menus.
+ * - It has none, but has all-day menus: those.
+ * - It has neither: everything it lists. A place open in the evening whose only
+ *   menu is "Lunch" (Talley's restaurants) serves that menu all day; the Menus
+ *   page shows a lone menu as "All Day" too.
+ */
+export function servedMenus<M extends { meal: string }>(
+  menus: readonly M[],
+  now: Meal,
+): M[] {
+  if (menus.some((m) => isMealMenu(m.meal, now))) {
+    return menus.filter((m) => isMealMenu(m.meal, now) || isAllDayMenu(m.meal));
+  }
+  const allDay = menus.filter((m) => isAllDayMenu(m.meal));
+  return allDay.length > 0 ? allDay : [...menus];
+}
+
+type CheckedMenu = {
+  meal: string;
+  items: readonly { results?: readonly ItemResult[] }[];
+};
+
+function fits(menu: CheckedMenu): number {
+  return menu.items.filter((item) => item.results?.[0]?.verdict === "fits")
+    .length;
+}
+
+/**
+ * How many items on the menus served now fit the profile.
  *
  * Counts items the way the group filter does (each item once per menu), using
  * the first profile's verdict, as returned by `POST /filters/locations/{id}/menus`.
  */
 export function currentMatches(
-  menus: readonly {
-    meal: string;
-    items: readonly { results?: readonly ItemResult[] }[];
-  }[],
+  menus: readonly CheckedMenu[],
   now: Meal,
 ): number {
-  return menus
-    .filter((menu) => servedDuring(menu.meal, now))
-    .reduce(
-      (total, menu) =>
-        total +
-        menu.items.filter((item) => item.results?.[0]?.verdict === "fits")
-          .length,
-      0,
-    );
+  return servedMenus(menus, now).reduce((total, m) => total + fits(m), 0);
+}
+
+/**
+ * The served menu (tab) with the most matches, for the menu link to open, or
+ * null when nothing served now matches. Ties keep the menus' order.
+ */
+export function bestMenu(
+  menus: readonly CheckedMenu[],
+  now: Meal,
+): string | null {
+  let best: CheckedMenu | null = null;
+  for (const menu of servedMenus(menus, now)) {
+    if (fits(menu) > (best ? fits(best) : 0)) best = menu;
+  }
+  return best?.meal ?? null;
 }

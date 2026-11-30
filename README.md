@@ -54,7 +54,7 @@ is ours: **[see the whole delta](https://github.com/tmddnrdl333/PackPlate/compar
 
 - **Old:** all **317** of the original team's tests still pass (backend 84,
   ingestion 85, evals 148).
-- **New:** **402** tests:
+- **New:** **412** tests:
 
   | Milestone | New tests |
   |---|---|
@@ -62,7 +62,7 @@ is ours: **[see the whole delta](https://github.com/tmddnrdl333/PackPlate/compar
   | M1 | 102 backend + 53 frontend |
   | M2 | 106 backend |
   | M3 | 2 backend + 50 frontend |
-  | M4 | 28 frontend |
+  | M4 | 38 frontend |
 
 **Run it:** follow [INSTALL.md](INSTALL.md), then run
 `alembic -c db/alembic.ini upgrade head` from `proj_2/`. Project 3 adds
