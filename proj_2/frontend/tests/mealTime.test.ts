@@ -10,8 +10,11 @@ import {
   LUNCH_ENDS,
   campusClock,
   currentMatches,
+  bestMenu,
+  isAllDayMenu,
+  isMealMenu,
   mealAt,
-  servedDuring,
+  servedMenus,
 } from "../src/lib/mealTime.ts";
 import type { GroupLocation, LocationSummary, Verdict } from "../src/lib/types";
 
@@ -26,7 +29,7 @@ test("meal boundaries: breakfast until 10:30, lunch until 4:00 pm, then dinner",
   assert.equal(mealAt(23 * 60 + 59), "Dinner");
 });
 
-test("the boundaries are the Menus page's original 10:30 and 4:00 pm", () => {
+test("the boundaries stay pinned to the Menus page's original 10:30 and 4:00 pm", () => {
   assert.equal(BREAKFAST_ENDS, 630);
   assert.equal(LUNCH_ENDS, 960);
 });
@@ -51,37 +54,6 @@ test("campus clock follows daylight saving time", () => {
 
 // --- Which menus are served now ------------------------------------------------
 
-test("a timed menu is served only at its own meal", () => {
-  assert.equal(servedDuring("Lunch", "Lunch"), true);
-  assert.equal(servedDuring("Dinner", "Lunch"), false);
-  assert.equal(servedDuring("Breakfast", "Dinner"), false);
-});
-
-test("meal names match regardless of case and spaces", () => {
-  assert.equal(servedDuring(" lunch ", "Lunch"), true);
-  assert.equal(servedDuring("DINNER", "Dinner"), true);
-});
-
-test("weekend brunch counts for breakfast and lunch, not dinner", () => {
-  assert.equal(servedDuring("Brunch", "Breakfast"), true);
-  assert.equal(servedDuring("Brunch", "Lunch"), true);
-  assert.equal(servedDuring("Brunch", "Dinner"), false);
-});
-
-test("late-night menus are never the current meal", () => {
-  assert.equal(servedDuring("Night Owl", "Dinner"), false);
-  assert.equal(servedDuring("Late Night", "Lunch"), false);
-});
-
-test("all-day menus (Daily, station menus) are always served", () => {
-  for (const meal of ["Breakfast", "Lunch", "Dinner"] as const) {
-    assert.equal(servedDuring("Daily", meal), true);
-    assert.equal(servedDuring("Gluten Friendly", meal), true);
-  }
-});
-
-// --- Counting current-meal matches --------------------------------------------
-
 function menu(meal: string, verdicts: (Verdict | null)[]) {
   return {
     meal,
@@ -90,6 +62,76 @@ function menu(meal: string, verdicts: (Verdict | null)[]) {
     ),
   };
 }
+
+const names = (menus: { meal: string }[]) => menus.map((m) => m.meal);
+
+test("a meal menu is its own meal, or brunch for breakfast and lunch", () => {
+  assert.equal(isMealMenu("Lunch", "Lunch"), true);
+  assert.equal(isMealMenu("Dinner", "Lunch"), false);
+  assert.equal(isMealMenu("Brunch", "Breakfast"), true);
+  assert.equal(isMealMenu("Brunch", "Lunch"), true);
+  assert.equal(isMealMenu("Brunch", "Dinner"), false);
+  assert.equal(isMealMenu("Night Owl", "Dinner"), false);
+});
+
+test("meal names match regardless of case and spaces", () => {
+  assert.equal(isMealMenu(" lunch ", "Lunch"), true);
+  assert.equal(isAllDayMenu(" DAILY "), true);
+});
+
+test("only Daily and Gluten Friendly are all-day menus", () => {
+  assert.equal(isAllDayMenu("Daily"), true);
+  assert.equal(isAllDayMenu("Gluten Friendly"), true);
+  assert.equal(isAllDayMenu("Event 3"), false);
+  assert.equal(isAllDayMenu("Lunch"), false);
+});
+
+test("a dining hall serves its meal menu plus its all-day menus", () => {
+  const hall = [
+    menu("Breakfast", []),
+    menu("Lunch", []),
+    menu("Dinner", []),
+    menu("Daily", []),
+    menu("Gluten Friendly", []),
+  ];
+  assert.deepEqual(names(servedMenus(hall, "Lunch")), [
+    "Lunch",
+    "Daily",
+    "Gluten Friendly",
+  ]);
+});
+
+test("an event menu isn't counted when the meal's menu exists", () => {
+  const hall = [menu("Lunch", []), menu("Event 3", [])];
+  assert.deepEqual(names(servedMenus(hall, "Lunch")), ["Lunch"]);
+});
+
+test("a place whose only menu is Lunch serves it in the evening (Talley)", () => {
+  // Review bug: Jason's Deli, Los Lobos and Tuffy's list one "Lunch" menu but
+  // are open until 8-10 pm. The Menus page shows a lone menu as "All Day".
+  assert.deepEqual(names(servedMenus([menu("Lunch", [])], "Dinner")), [
+    "Lunch",
+  ]);
+});
+
+test("a cafe with breakfast and lunch menus counts both at dinner time", () => {
+  const cafe = [menu("Breakfast", []), menu("Lunch", [])];
+  assert.deepEqual(names(servedMenus(cafe, "Dinner")), ["Breakfast", "Lunch"]);
+});
+
+test("with no menu for the meal, all-day menus are what's served", () => {
+  const hall = [menu("Breakfast", []), menu("Daily", [])];
+  assert.deepEqual(names(servedMenus(hall, "Lunch")), ["Daily"]);
+});
+
+test("served menus keep their order and leave the input alone", () => {
+  const hall = [menu("Daily", []), menu("Lunch", [])];
+  const served = servedMenus(hall, "Lunch");
+  assert.deepEqual(names(served), ["Daily", "Lunch"]);
+  assert.notEqual(served, hall);
+});
+
+// --- Counting current-meal matches --------------------------------------------
 
 test("counts only fits on the menus served now", () => {
   const menus = [
@@ -108,12 +150,51 @@ test("dinner-only matches count as zero at lunch", () => {
   assert.equal(currentMatches(menus, "Lunch"), 0);
 });
 
+test("a lunch-only place still counts its matches at dinner", () => {
+  assert.equal(currentMatches([menu("Lunch", ["fits", "fits"])], "Dinner"), 2);
+});
+
 test("items without a verdict never count", () => {
   assert.equal(currentMatches([menu("Lunch", [null, "fits"])], "Lunch"), 1);
 });
 
 test("no menus means no matches", () => {
   assert.equal(currentMatches([], "Lunch"), 0);
+});
+
+// --- Which tab the menu link opens --------------------------------------------
+
+test("the link opens the served tab with the most matches", () => {
+  // Review bug: University Towers' only lunch match was on Gluten Friendly,
+  // but the link opened the empty Lunch tab.
+  const ut = [
+    menu("Lunch", ["conflicts"]),
+    menu("Daily", ["incomplete"]),
+    menu("Gluten Friendly", ["fits"]),
+  ];
+  assert.equal(bestMenu(ut, "Lunch"), "Gluten Friendly");
+});
+
+test("the tab is always one the count came from", () => {
+  const hall = [
+    menu("Lunch", ["fits"]),
+    menu("Dinner", ["fits", "fits", "fits"]),
+  ];
+  assert.equal(bestMenu(hall, "Lunch"), "Lunch");
+});
+
+test("ties keep the menus' order (the meal's own tab first)", () => {
+  const hall = [menu("Lunch", ["fits"]), menu("Daily", ["fits"])];
+  assert.equal(bestMenu(hall, "Lunch"), "Lunch");
+});
+
+test("no tab when nothing served now matches", () => {
+  assert.equal(bestMenu([menu("Lunch", ["conflicts"])], "Lunch"), null);
+  assert.equal(bestMenu([], "Lunch"), null);
+});
+
+test("a lunch-only place opens its Lunch tab at dinner", () => {
+  assert.equal(bestMenu([menu("Lunch", ["fits"])], "Dinner"), "Lunch");
 });
 
 // --- Feeding the counts into Mahek's ranking ----------------------------------

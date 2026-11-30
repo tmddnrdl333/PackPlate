@@ -353,11 +353,14 @@ function MenuBody({
 export function MenuView({
   menus,
   visibility,
+  initialMeal = null,
 }: {
   menus: ViewMenu[];
   visibility: MenuVisibility;
+  initialMeal?: string | null; // a tab to open first (the M4 link's `meal`)
 }) {
-  const [chosen, setChosen] = useState<string | null>(null);
+  // A requested tab that doesn't exist falls back to the default below.
+  const [chosen, setChosen] = useState<string | null>(initialMeal);
   // Meals NC State lists with no items aren't shown.
   const shown = menus
     .filter((menu) => !menu.scraped || menu.items.length > 0)
