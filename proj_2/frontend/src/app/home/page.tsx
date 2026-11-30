@@ -1,7 +1,7 @@
+import { EatNow } from "@/components/EatNow";
 import { FeatureCard } from "@/components/FeatureCard";
 import { PageShell } from "@/components/PageShell";
 
-// Home: the five features from the wireframe.
 export default function HomePage() {
   return (
     <PageShell
@@ -9,6 +9,7 @@ export default function HomePage() {
       lede="Everything about eating on campus, in one place."
       showFreshness={false}
     >
+      <EatNow />
       <ul className="cards">
         <li>
           <FeatureCard
