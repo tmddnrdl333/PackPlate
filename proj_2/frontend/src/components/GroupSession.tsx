@@ -13,7 +13,7 @@ import {
   currentMember,
   describeRestrictions,
   groupPath,
-  isFull,
+  youPanelView,
   isValidCode,
   joinGroup,
   profileFromMember,
@@ -220,9 +220,11 @@ function YouPanel({
   const { membership, remember, forget } = useGroupMembership(session.code);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [joinedId, setJoinedId] = useState<number | null>(null);
+  const view = youPanelView(session, membership, joinedId);
   const me = currentMember(session, membership);
 
-  if (me && membership) {
+  if (view === "member" && me && membership) {
     return (
       <section className="panel" aria-labelledby="you-title">
         <h2 id="you-title" className="section-title">
@@ -266,7 +268,21 @@ function YouPanel({
     );
   }
 
-  if (isFull(session)) {
+  if (view === "updating") {
+    return (
+      <section className="panel" aria-labelledby="you-title" aria-busy="true">
+        <h2 id="you-title" className="section-title">
+          Joined, updating…
+        </h2>
+        {notice ? <p className="banner banner-warn">{notice}</p> : null}
+        <p className="help">
+          You’re in. The group list will show you within a few seconds.
+        </p>
+      </section>
+    );
+  }
+
+  if (view === "full") {
     return (
       <p className="banner banner-warn">
         This group is full ({session.max_members} people), so you can’t join.
@@ -292,6 +308,7 @@ function YouPanel({
               { code: session.code, nickname, profile },
               { join: groupApi.join, remember, refresh },
             );
+            if (outcome.status === "joined") setJoinedId(outcome.memberId);
             if (outcome.status === "joined" && !outcome.stored) {
               setNotice(
                 "Your browser blocked saving this group, so you can edit your restrictions only until you close this page.",

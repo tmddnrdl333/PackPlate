@@ -213,6 +213,24 @@ export function isFull(session: GroupSessionView): boolean {
   return session.members.length >= session.max_members;
 }
 
+// What the "you" panel shows. `joinedId` is the member this page has just
+// joined as, if any: until a refresh lists that member, the panel says
+// "Joined, updating…" instead of offering the join form again, so a second
+// click can't create a second member. A membership saved earlier (not joined
+// on this page) that the group doesn't list shows the join form as before.
+export type YouPanelView = "member" | "updating" | "full" | "join";
+
+export function youPanelView(
+  session: GroupSessionView,
+  membership: Membership | null,
+  joinedId: number | null,
+): YouPanelView {
+  if (currentMember(session, membership)) return "member";
+  if (joinedId !== null && membership?.id === joinedId) return "updating";
+  if (isFull(session)) return "full";
+  return "join";
+}
+
 // --- Responses arriving out of order ----------------------------------------
 
 // Polls and saves overlap: a poll sent before a save can come back after it.
@@ -254,13 +272,15 @@ export function splitResults(
 // --- Joining ----------------------------------------------------------------
 
 export type JoinOutcome =
-  | { status: "joined"; stored: boolean } // stored: false = storage blocked
+  | { status: "joined"; memberId: number; stored: boolean } // stored: false = storage blocked
   | { status: "error"; message: string };
 
 // The whole join, start to finish: join, remember who you are, then wait for
-// the refresh that lists you as a member. Resolves only after that refresh,
-// so the form can reset its button as soon as this returns. A failed refresh
-// does not undo the join; the next poll catches up.
+// one refresh. Resolves only after that refresh, so the form can reset its
+// button as soon as this returns. The refresh may not list the new member yet
+// (useGroupSession's refresh keeps the old data on failure and never
+// rejects), so the caller shows "Joined, updating…" for `memberId` until a
+// poll does (youPanelView). A failed refresh never undoes the join.
 export async function joinGroup(
   input: { code: string; nickname: string; profile: Profile },
   deps: {
@@ -296,5 +316,5 @@ export async function joinGroup(
   } catch {
     // keep the join; polling will show the new member
   }
-  return { status: "joined", stored };
+  return { status: "joined", memberId: joined.id, stored };
 }
