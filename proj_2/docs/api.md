@@ -14,6 +14,10 @@ Every endpoint and data model of the PackPlate API, read from the API's own Open
 - [`POST /filters/group`](#post-filtersgroup)
 - [`POST /crowd/{location_id}`](#post-crowdlocation_id)
 - [`POST /planner/day`](#post-plannerday)
+- [`POST /group-sessions`](#post-group-sessions)
+- [`POST /group-sessions/{code}/members`](#post-group-sessionscodemembers)
+- [`POST /group-sessions/{code}/members/{member_id}/restrictions`](#post-group-sessionscodemembersmember_idrestrictions)
+- [`GET /group-sessions/{code}`](#get-group-sessionscode)
 - [`GET /health`](#get-health)
 
 ### `GET /locations`
@@ -141,6 +145,71 @@ location with no menu that day gets a "none" plan).
 | 200 Successful Response | list of [LocationPlan](#locationplan) |
 | 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
 
+### `POST /group-sessions`
+
+Start a group. Returns its code; the group expires 24 hours from now.
+
+| Response | Body |
+|---|---|
+| 201 Successful Response | [SessionCreated](#sessioncreated) |
+
+### `POST /group-sessions/{code}/members`
+
+Join a group with a nickname and your restrictions.
+
+404 if the group is unknown or expired; 409 if it is full or the nickname
+is taken (case-insensitive). The token in the response is the only way to
+change these restrictions later, and is never shown again.
+
+| Parameter | In | Type | Required | Default |
+|---|---|---|---|---|
+| `code` | path | string | yes |  |
+
+**Request body:** [JoinRequest](#joinrequest)
+
+| Response | Body |
+|---|---|
+| 201 Successful Response | [MemberJoined](#memberjoined) |
+| 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
+
+### `POST /group-sessions/{code}/members/{member_id}/restrictions`
+
+Replace your restrictions. Needs the token you got when you joined.
+
+404 if the group is unknown or expired, or the member isn't in it; 403 if
+the token isn't that member's. Nothing changes unless the token matches.
+
+| Parameter | In | Type | Required | Default |
+|---|---|---|---|---|
+| `code` | path | string | yes |  |
+| `member_id` | path | integer | yes |  |
+
+**Request body:** [UpdateRestrictionsRequest](#updaterestrictionsrequest)
+
+| Response | Body |
+|---|---|
+| 200 Successful Response | [SessionMember](#sessionmember) |
+| 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
+
+### `GET /group-sessions/{code}`
+
+A group, its members in join order, and where everyone can eat.
+
+`results` is exactly what POST /filters/group returns for the members'
+profiles (nickname as the name), checked at `at` (default now). It is
+empty until someone joins. `at` never changes whether the group has
+expired. 404 if unknown or expired. Never includes tokens or token hashes.
+
+| Parameter | In | Type | Required | Default |
+|---|---|---|---|---|
+| `code` | path | string | yes |  |
+| `at` | query | string (date-time) or null | no |  |
+
+| Response | Body |
+|---|---|
+| 200 Successful Response | [GroupSessionView](#groupsessionview) |
+| 422 Validation Error | [HTTPValidationError](#httpvalidationerror) |
+
 ### `GET /health`
 
 Whether the API is up, can reach the database, and has the expected schema.
@@ -245,6 +314,19 @@ One location's answer for a group: is it open, and does everyone have something 
 | `everyone_fits` | boolean | yes |
 | `profiles` | list of [ProfileCounts](#profilecounts) | yes |
 
+### GroupSessionView
+
+A session, who is in it (join order), and where everyone can eat.
+
+| Field | Type | Required |
+|---|---|---|
+| `code` | string | yes |
+| `created_at` | string (date-time) | yes |
+| `expires_at` | string (date-time) | yes |
+| `max_members` | integer | yes |
+| `members` | list of [SessionMember](#sessionmember) | yes |
+| `results` | list of [GroupLocation](#grouplocation) | yes |
+
 ### HTTPValidationError
 
 | Field | Type | Required |
@@ -270,6 +352,15 @@ One item's verdict for one profile, and why it isn't "fits".
 |---|---|---|
 | `verdict` | `fits` / `conflicts` / `incomplete` | yes |
 | `reasons` | list of string | yes |
+
+### JoinRequest
+
+Join a session: a nickname and that person's restrictions.
+
+| Field | Type | Required |
+|---|---|---|
+| `nickname` | string | yes |
+| `restrictions` | [Profile](#profile) | no |
 
 ### LocationDetail
 
@@ -322,6 +413,16 @@ A location with today's hours, whether it's open, and its crowd level.
 | `today` | [HoursDay](#hoursday) | yes |
 | `crowd` | [Crowd](#crowd) | yes |
 | `coordinates` | [Coordinates](#coordinates) or null | no |
+
+### MemberJoined
+
+The new member. `token` is shown once: keep it to edit your restrictions.
+
+| Field | Type | Required |
+|---|---|---|
+| `id` | integer | yes |
+| `nickname` | string | yes |
+| `token` | string | yes |
 
 ### Menu
 
@@ -446,6 +547,46 @@ For one profile at one location: how many items fit, are incomplete, or conflict
 | `fits` | integer | yes |
 | `incomplete` | integer | yes |
 | `conflicts` | integer | yes |
+
+### Restrictions
+
+A member's restrictions as returned: their filter Profile without a name.
+
+| Field | Type | Required |
+|---|---|---|
+| `avoid` | list of `dairy` / `egg` / `gluten` / `nuts` / `pork` / `seafood` / `sesame` / `soy` | yes |
+| `diets` | list of `halal` / `vegan` / `vegetarian` | yes |
+| `min_protein_g` | number or null | yes |
+| `max_calories` | number or null | yes |
+| `max_sodium_mg` | number or null | yes |
+
+### SessionCreated
+
+A new session: share the code (or /group/<code>) with the group.
+
+| Field | Type | Required |
+|---|---|---|
+| `code` | string | yes |
+| `expires_at` | string (date-time) | yes |
+
+### SessionMember
+
+One person in a session, as everyone in it sees them.
+
+| Field | Type | Required |
+|---|---|---|
+| `id` | integer | yes |
+| `nickname` | string | yes |
+| `restrictions` | [Restrictions](#restrictions) | yes |
+
+### UpdateRestrictionsRequest
+
+Replace a member's restrictions. The member token proves who is asking.
+
+| Field | Type | Required |
+|---|---|---|
+| `token` | string | yes |
+| `restrictions` | [Profile](#profile) | yes |
 
 ### ValidationError
 

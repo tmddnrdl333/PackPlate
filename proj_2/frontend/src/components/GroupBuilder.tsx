@@ -34,7 +34,8 @@ function labelFor(profile: Profile, index: number): string {
   return profile.name?.trim() || `Person ${index + 1}`;
 }
 
-function ResultCard({
+// Exported for the shared group session page (Project 3, M1).
+export function ResultCard({
   location,
   labels,
   meters,

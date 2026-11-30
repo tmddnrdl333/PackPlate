@@ -34,7 +34,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+// Exported for the group session client (Project 3, M1).
+export async function request<T>(path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {

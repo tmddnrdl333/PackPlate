@@ -4,13 +4,14 @@
 
 Every public module, class, and function in the Python code, with its signature and description, read from the source. The website (`frontend/`) is described in [how.md](how.md) instead.
 
-**306 of 306** modules, classes, and functions have a description.
+**336 of 336** modules, classes, and functions have a description.
 
 - **API** (`backend/app/`)
   - [`app`](#app)
   - [`app.api`](#appapi)
   - [`app.api.crowd`](#appapicrowd)
   - [`app.api.filters`](#appapifilters)
+  - [`app.api.group_sessions`](#appapigroup_sessions)
   - [`app.api.locations`](#appapilocations)
   - [`app.api.meta`](#appapimeta)
   - [`app.api.planner`](#appapiplanner)
@@ -18,6 +19,7 @@ Every public module, class, and function in the Python code, with its signature 
   - [`app.main`](#appmain)
   - [`app.repositories`](#apprepositories)
   - [`app.repositories.crowd_reports`](#apprepositoriescrowd_reports)
+  - [`app.repositories.group_sessions`](#apprepositoriesgroup_sessions)
   - [`app.repositories.ingest_runs`](#apprepositoriesingest_runs)
   - [`app.repositories.label_reviews`](#apprepositorieslabel_reviews)
   - [`app.repositories.locations`](#apprepositorieslocations)
@@ -25,6 +27,7 @@ Every public module, class, and function in the Python code, with its signature 
   - [`app.schemas`](#appschemas)
   - [`app.schemas.crowd`](#appschemascrowd)
   - [`app.schemas.filters`](#appschemasfilters)
+  - [`app.schemas.group_sessions`](#appschemasgroup_sessions)
   - [`app.schemas.locations`](#appschemaslocations)
   - [`app.schemas.meta`](#appschemasmeta)
   - [`app.schemas.planner`](#appschemasplanner)
@@ -32,6 +35,7 @@ Every public module, class, and function in the Python code, with its signature 
   - [`app.services.crowd`](#appservicescrowd)
   - [`app.services.filter_engine`](#appservicesfilter_engine)
   - [`app.services.freshness`](#appservicesfreshness)
+  - [`app.services.group_sessions`](#appservicesgroup_sessions)
   - [`app.services.hours`](#appserviceshours)
   - [`app.services.label_reviews`](#appserviceslabel_reviews)
   - [`app.services.menus`](#appservicesmenus)
@@ -152,6 +156,68 @@ def filter_group(request: FilterRequest, at: datetime | None=None, db: Session=D
 Every location, ranked for a group: where everyone has something that fits on `at`'s day.
 
 Order: locations where everyone fits first, then those open at `at`, then by name.
+
+## `app.api.group_sessions`
+
+Source: [`backend/app/api/group_sessions.py`](../backend/app/api/group_sessions.py)
+
+Routes for shared group sessions (Project 3, M1).
+
+One person creates a session and shares its code; everyone joins on their own
+phone with a nickname and their own restrictions. There are no accounts: joining
+returns a member token, and only that token can change that member's
+restrictions. A session past its expires_at answers 404, like an unknown code.
+
+The "where can everyone eat" results are PackPlate's own group filter: GET calls
+api/filters.py filter_group with every member's profile, unchanged.
+
+### `create_session`
+
+```python
+@router.post('', response_model=SessionCreated, status_code=201)
+def create_session(db: Session=Depends(get_db))
+```
+
+Start a group. Returns its code; the group expires 24 hours from now.
+
+### `join_session`
+
+```python
+@router.post('/{code}/members', response_model=MemberJoined, status_code=201)
+def join_session(code: str, request: JoinRequest, db: Session=Depends(get_db))
+```
+
+Join a group with a nickname and your restrictions.
+
+404 if the group is unknown or expired; 409 if it is full or the nickname
+is taken (case-insensitive). The token in the response is the only way to
+change these restrictions later, and is never shown again.
+
+### `update_restrictions`
+
+```python
+@router.post('/{code}/members/{member_id}/restrictions', response_model=SessionMember)
+def update_restrictions(code: str, member_id: int, request: UpdateRestrictionsRequest, db: Session=Depends(get_db))
+```
+
+Replace your restrictions. Needs the token you got when you joined.
+
+404 if the group is unknown or expired, or the member isn't in it; 403 if
+the token isn't that member's. Nothing changes unless the token matches.
+
+### `get_session`
+
+```python
+@router.get('/{code}', response_model=GroupSessionView)
+def get_session(code: str, at: datetime | None=None, db: Session=Depends(get_db))
+```
+
+A group, its members in join order, and where everyone can eat.
+
+`results` is exactly what POST /filters/group returns for the members'
+profiles (nickname as the name), checked at `at` (default now). It is
+empty until someone joins. `at` never changes whether the group has
+expired. 404 if unknown or expired. Never includes tokens or token hashes.
 
 ## `app.api.locations`
 
@@ -312,6 +378,47 @@ def reports_between(db: Session, start: datetime, end: datetime, location_id: in
 ```
 
 (level, created_at) for reports with start < created_at <= end, keyed by location_id.
+
+## `app.repositories.group_sessions`
+
+Source: [`backend/app/repositories/group_sessions.py`](../backend/app/repositories/group_sessions.py)
+
+Queries for shared group sessions (Project 3, M1).
+
+### `add_session`
+
+```python
+def add_session(db: Session, code: str, created_at: datetime, expires_at: datetime) -> GroupSession
+```
+
+Store a new session. Raises IntegrityError if the code is already used.
+
+### `get_session`
+
+```python
+def get_session(db: Session, code: str, lock: bool=False) -> GroupSession | None
+```
+
+The session with `code`, expired or not.
+
+lock=True holds the row until the transaction ends (SELECT ... FOR UPDATE),
+so two people joining at once are checked against the cap one at a time.
+
+### `add_member`
+
+```python
+def add_member(db: Session, session: GroupSession, nickname: str, restrictions: dict, token_hash: str) -> GroupMember
+```
+
+Store a member and commit, which also releases the session lock.
+
+### `set_restrictions`
+
+```python
+def set_restrictions(db: Session, member: GroupMember, restrictions: dict) -> None
+```
+
+Replace a member's restrictions and commit.
 
 ## `app.repositories.ingest_runs`
 
@@ -526,6 +633,92 @@ Fields:
 - `items_checked: int`
 - `everyone_fits: bool`
 - `profiles: list[ProfileCounts]`
+
+## `app.schemas.group_sessions`
+
+Source: [`backend/app/schemas/group_sessions.py`](../backend/app/schemas/group_sessions.py)
+
+Request and response models for shared group sessions (Project 3, M1).
+
+A member's restrictions are PackPlate's own filter Profile (schemas/filters.py),
+so the same rules apply: unknown fields, allergens, or diets are rejected (422),
+never ignored. The person's name comes from the nickname, not the profile.
+
+Everyone with the code sees each member's nickname and restrictions: only the
+group has the code, and the session expires after 24 hours. Responses never
+include member tokens or their hashes, apart from your own token, once, on join.
+
+### class `JoinRequest` (BaseModel)
+
+Join a session: a nickname and that person's restrictions.
+
+Fields:
+
+- `nickname: str`
+- `restrictions: Profile`
+
+### class `UpdateRestrictionsRequest` (BaseModel)
+
+Replace a member's restrictions. The member token proves who is asking.
+
+Fields:
+
+- `token: str`
+- `restrictions: Profile`
+
+### class `SessionCreated` (BaseModel)
+
+A new session: share the code (or /group/<code>) with the group.
+
+Fields:
+
+- `code: str`
+- `expires_at: datetime`
+
+### class `MemberJoined` (BaseModel)
+
+The new member. `token` is shown once: keep it to edit your restrictions.
+
+Fields:
+
+- `id: int`
+- `nickname: str`
+- `token: str`
+
+### class `Restrictions` (BaseModel)
+
+A member's restrictions as returned: their filter Profile without a name.
+
+Fields:
+
+- `avoid: list[Allergen]`
+- `diets: list[Diet]`
+- `min_protein_g: float | None`
+- `max_calories: float | None`
+- `max_sodium_mg: float | None`
+
+### class `SessionMember` (BaseModel)
+
+One person in a session, as everyone in it sees them.
+
+Fields:
+
+- `id: int`
+- `nickname: str`
+- `restrictions: Restrictions`
+
+### class `GroupSessionView` (BaseModel)
+
+A session, who is in it (join order), and where everyone can eat.
+
+Fields:
+
+- `code: str`
+- `created_at: datetime`
+- `expires_at: datetime`
+- `max_members: int`
+- `members: list[SessionMember]`
+- `results: list[GroupLocation]`
 
 ## `app.schemas.locations`
 
@@ -893,6 +1086,87 @@ def is_stale(last_finished_at: datetime | None, at: datetime) -> bool
 
 True if there's no completed run, or the last one finished over STALE_AFTER_HOURS before `at`.
 
+## `app.services.group_sessions`
+
+Source: [`backend/app/services/group_sessions.py`](../backend/app/services/group_sessions.py)
+
+Shared group sessions (Project 3, M1): codes, member tokens, expiry, profiles.
+
+Pure functions, no database. The matching itself is PackPlate's own group
+filter (api/filters.py filter_group); nothing here decides what anyone can eat.
+
+### `new_code`
+
+```python
+def new_code() -> str
+```
+
+A random session code, like "K7MP3Q".
+
+### `normalize_code`
+
+```python
+def normalize_code(code: str) -> str
+```
+
+Codes are case-insensitive and may be typed with spaces around them.
+
+### `new_token`
+
+```python
+def new_token() -> str
+```
+
+A member token: returned once on join, kept only in that person's browser.
+
+### `hash_token`
+
+```python
+def hash_token(token: str) -> str
+```
+
+What the database keeps instead of the token (sha256, hex).
+
+### `token_matches`
+
+```python
+def token_matches(token: str, token_hash: str) -> bool
+```
+
+Whether `token` is the one behind `token_hash`, compared in constant time.
+
+### `expires_at`
+
+```python
+def expires_at(created_at: datetime) -> datetime
+```
+
+When a session created at `created_at` stops working.
+
+### `is_expired`
+
+```python
+def is_expired(expires: datetime, at: datetime) -> bool
+```
+
+Expired from the moment `expires` is reached.
+
+### `to_restrictions`
+
+```python
+def to_restrictions(profile: Profile) -> dict
+```
+
+The JSON stored in group_members.restrictions: the profile without a name.
+
+### `member_profile`
+
+```python
+def member_profile(nickname: str, restrictions: dict) -> Profile
+```
+
+A stored member as a filter Profile, checked again by their schema.
+
 ## `app.services.hours`
 
 Source: [`backend/app/services/hours.py`](../backend/app/services/hours.py)
@@ -1166,7 +1440,8 @@ Tables.
 Single writer per table (proj_1b report, Figure 1):
     ingestion/  writes locations, hours_days, menus, menu_items, nutrition, ingest_runs,
                 label_reviews
-    backend/    reads those; writes only crowd_reports
+    backend/    reads those; writes only crowd_reports, and (Project 3, M1)
+                group_sessions and group_members
 
 Unknown stays unknown: a NULL nutrient or a missing label means "not published",
 never zero or safe.
@@ -1337,6 +1612,37 @@ Fields:
 - `decided_at: Mapped[datetime | None]`
 - `decided_by: Mapped[str | None]`
 - `reason: Mapped[str | None]`
+
+### class `GroupSession` (Base)
+
+A shared group, joined by its short code (Project 3, M1). Writer: backend.
+
+No accounts and no cleanup job: the API treats a session past expires_at as
+gone (404), and the row simply stays until someone deletes it.
+
+Fields:
+
+- `code: Mapped[str]`
+- `created_at: Mapped[datetime]`
+- `expires_at: Mapped[datetime]`
+- `members: Mapped[list['GroupMember']]`
+
+### class `GroupMember` (Base)
+
+One person in a group session (Project 3, M1). Writer: backend.
+
+Stores only a nickname and the person's restrictions, in the same shape as
+a filter profile. The member token itself stays in that person's browser;
+only its sha256 is kept here, so the table can't be used to edit anyone.
+
+Fields:
+
+- `id: Mapped[int]`
+- `session_code: Mapped[str]`
+- `nickname: Mapped[str]`
+- `restrictions: Mapped[dict]`
+- `token_hash: Mapped[str]`
+- `session: Mapped[GroupSession]`
 
 ## `db.session`
 
