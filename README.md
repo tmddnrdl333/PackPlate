@@ -1,28 +1,70 @@
 # 🐺 PackPlate 🍽️
 
-<!-- Badges report the dev branch. Each links to its workflow runs on dev. -->
-[![Tests](https://github.com/morgansimon425/PackPlate/actions/workflows/tests.yml/badge.svg?branch=dev)](https://github.com/morgansimon425/PackPlate/actions/workflows/tests.yml?query=branch%3Adev)
-[![Test count](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/EthanGoodman/723b874f576ec1c7acbc27ac884ffeca/raw/packplate-tests.json)](https://github.com/morgansimon425/PackPlate/actions/workflows/tests.yml?query=branch%3Adev)
-[![Coverage](https://codecov.io/gh/morgansimon425/PackPlate/branch/dev/graph/badge.svg)](https://app.codecov.io/gh/morgansimon425/PackPlate/tree/dev)
-[![Ruff](https://github.com/morgansimon425/PackPlate/actions/workflows/ruff.yml/badge.svg?branch=dev)](https://github.com/morgansimon425/PackPlate/actions/workflows/ruff.yml?query=branch%3Adev)
-[![Black](https://github.com/morgansimon425/PackPlate/actions/workflows/black.yml/badge.svg?branch=dev)](https://github.com/morgansimon425/PackPlate/actions/workflows/black.yml?query=branch%3Adev)
-[![Prettier](https://github.com/morgansimon425/PackPlate/actions/workflows/prettier.yml/badge.svg?branch=dev)](https://github.com/morgansimon425/PackPlate/actions/workflows/prettier.yml?query=branch%3Adev)
-[![ESLint](https://github.com/morgansimon425/PackPlate/actions/workflows/eslint.yml/badge.svg?branch=dev)](https://github.com/morgansimon425/PackPlate/actions/workflows/eslint.yml?query=branch%3Adev)
-[![Typecheck](https://github.com/morgansimon425/PackPlate/actions/workflows/typecheck.yml/badge.svg?branch=dev)](https://github.com/morgansimon425/PackPlate/actions/workflows/typecheck.yml?query=branch%3Adev)
-[![M0 loop 1](https://github.com/morgansimon425/PackPlate/actions/workflows/m0.yml/badge.svg?branch=dev)](https://github.com/morgansimon425/PackPlate/actions/workflows/m0.yml?query=branch%3Adev)
-[![M0 loop 2](https://github.com/morgansimon425/PackPlate/actions/workflows/m0_loop2.yml/badge.svg?branch=dev)](https://github.com/morgansimon425/PackPlate/actions/workflows/m0_loop2.yml?query=branch%3Adev)
+<!-- Badges report this fork's main branch (Project 3). -->
+[![Tests](https://github.com/tmddnrdl333/PackPlate/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/tests.yml?query=branch%3Amain)
+[![Ruff](https://github.com/tmddnrdl333/PackPlate/actions/workflows/ruff.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/ruff.yml?query=branch%3Amain)
+[![Black](https://github.com/tmddnrdl333/PackPlate/actions/workflows/black.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/black.yml?query=branch%3Amain)
+[![Prettier](https://github.com/tmddnrdl333/PackPlate/actions/workflows/prettier.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/prettier.yml?query=branch%3Amain)
+[![ESLint](https://github.com/tmddnrdl333/PackPlate/actions/workflows/eslint.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/eslint.yml?query=branch%3Amain)
+[![Typecheck](https://github.com/tmddnrdl333/PackPlate/actions/workflows/typecheck.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/typecheck.yml?query=branch%3Amain)
 [![P3 M0 planner](https://github.com/tmddnrdl333/PackPlate/actions/workflows/m0_planner.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/m0_planner.yml?query=branch%3Amain)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23521650.svg)](https://doi.org/10.5281/zenodo.23521650)
+[![M0 loop 1](https://github.com/tmddnrdl333/PackPlate/actions/workflows/m0.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/m0.yml?query=branch%3Amain)
+[![M0 loop 2](https://github.com/tmddnrdl333/PackPlate/actions/workflows/m0_loop2.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/m0_loop2.yml?query=branch%3Amain)
+[![DOI (Project 2)](https://zenodo.org/badge/DOI/10.5281/zenodo.23521650.svg)](https://doi.org/10.5281/zenodo.23521650)
 
-https://github.com/user-attachments/assets/c9b771b0-a093-43f9-bab0-dbc98d99fb92
+<!-- Project 3 teaser video (12-30 s) goes here. -->
 
 A website that helps NC State students decide where to eat on campus. It puts
-dining hours, menus, and nutrition information from every campus dining
-location in one place, and filters the menus by dietary restrictions and goals
-like allergies, vegetarian, halal, or a protein target. Students can enter
-constraints for several people at once, so a group with different diets can
-find a location where everyone has something to eat. Students can also report
-how busy each location is.
+dining hours, menus, and nutrition from every campus dining location in one
+place and filters the menus by allergies, diets (vegetarian, vegan, halal),
+and nutrition goals. On top of that, students can now **plan a day's meals to
+a protein goal**, **join a group from their own phones** to find where
+everyone can eat, and **see every location on a campus map** sorted by walking
+distance.
+
+<!-- Project 3 feature walk-through (2-5 min): link goes here. -->
+
+## 🧩 Project 3: what we added
+
+This fork extends [morgansimon425/PackPlate](https://github.com/morgansimon425/PackPlate)
+(the original team's Project 2). Everything after the tag
+[`fork-point`](https://github.com/tmddnrdl333/PackPlate/releases/tag/fork-point)
+is ours: **[see the whole delta](https://github.com/tmddnrdl333/PackPlate/compare/fork-point...main)**.
+
+| | What students can do now | Try it | Details |
+|---|---|---|---|
+| **M0** | Planner eval: does the planner reach a restricted student's protein goal on ≥ 90% of days? (84.5%, missed; descoped with an in-app goal warning) | `python -m eval_planner.m0` | [p3-m0-planner-eval.md](proj_2/docs/p3-m0-planner-eval.md) |
+| **M1** | **Shared group sessions:** start a group, share a link, and each friend adds their own restrictions from their own phone. Results refresh live. | **Eat as a group** → Start a group | [p3-m1-group-sessions.md](proj_2/docs/p3-m1-group-sessions.md) |
+| **M2** | **Daily meal planner:** pick dishes from one location that reach a protein goal under a calorie limit, using only dishes that fit the student's diet | **Plan my day** | [p3-m2-meal-planner.md](proj_2/docs/p3-m2-meal-planner.md) |
+| **M3** | **Campus map and walking distance:** every location on a map, and group and planner results sorted by walking time | **Campus map** | [p3-m3-campus-map.md](proj_2/docs/p3-m3-campus-map.md) |
+
+**How we built on their code:**
+
+- **Safety:** every new feature asks the original filter (`fits` /
+  `conflicts` / `incomplete`) instead of re-deciding safety.
+- **Original logic untouched:** M1 calls their group matcher unchanged, and
+  a test compares its results with the original endpoint.
+- **Separated delta:** new work lives in new files. Original files only got
+  small, listed changes: router registration, nav links, new DB models, and
+  coordinates added to the location responses. Each milestone's doc lists
+  them.
+
+**Old and new tests:**
+
+- **Old:** all **317** of the original team's tests still pass (backend 84,
+  ingestion 85, evals 148).
+- **New:** **374** tests:
+
+  | Milestone | New tests |
+  |---|---|
+  | M0 | 54 eval + 7 frontend |
+  | M1 | 102 backend + 53 frontend |
+  | M2 | 106 backend |
+  | M3 | 2 backend + 50 frontend |
+
+**Run it:** follow [INSTALL.md](INSTALL.md), then run
+`alembic -c db/alembic.ini upgrade head` from `proj_2/`. Project 3 adds
+migrations `0005` (coordinates) and `0006` (group sessions).
 
 ## 🎯 M0 evals
 
@@ -154,6 +196,7 @@ use a word list: a person read the ingredients of 50 random "fits" answers.
 |---|---|
 | [Why PackPlate](proj_2/docs/why.md) | The problem, who it's for, and the evidence that it works |
 | [How to use it](proj_2/docs/how.md) | Worked examples: the website, the API, and common developer tasks |
+| [Project 3 docs](proj_2/docs/) | `p3-m0` … `p3-m3`: what each Project 3 milestone adds, how to try it, and its tests |
 | [Code reference](proj_2/docs/reference.md) | Every module, class, and function, generated from the code |
 | [HTTP API](proj_2/docs/api.md) | Every endpoint and data model, generated from the API |
 | [Install](INSTALL.md) | Getting PackPlate running on your machine |
@@ -164,7 +207,8 @@ use a word list: a person read the ingredients of 50 random "fits" answers.
 
 ```
 proj_1b/    Project 1b — requirements
-proj_2/     Project 2 — implementation (Next.js + FastAPI + Postgres)
+proj_2/     Project 2 — implementation (Next.js + FastAPI + Postgres),
+            extended in Project 3 (see "Project 3: what we added")
 ```
 
 ## 🎓 Course
