@@ -13,13 +13,18 @@ export default async function MenusPage({
     ? params.location[0]
     : params.location;
   const initialLocationId = raw && /^\d+$/.test(raw) ? Number(raw) : null;
+  const confirmedOnly = params.matches === "confirmed";
 
   return (
     <PageShell
       title="Menus & Nutrition"
       lede="Menus, allergens, diets and nutrition for every dining location."
     >
-      <MenusBrowser initialLocationId={initialLocationId} />
+      <MenusBrowser
+        key={`${initialLocationId}-${confirmedOnly}`}
+        initialLocationId={initialLocationId}
+        initialVisibility={confirmedOnly ? "confirmed" : "all"}
+      />
     </PageShell>
   );
 }

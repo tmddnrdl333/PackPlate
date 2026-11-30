@@ -10,6 +10,7 @@ import {
   toRequestProfile,
 } from "@/lib/diet";
 import { formatDay } from "@/lib/format";
+import type { MenuVisibility } from "@/lib/menuVisibility";
 import { useSavedProfile } from "@/lib/profileStore";
 import type { LocationDetail, LocationSummary, Profile } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
@@ -38,11 +39,11 @@ function describeProfile(profile: Profile): string {
 function MenuDay({
   detail,
   profile,
-  hideConflicts,
+  visibility,
 }: {
   detail: LocationDetail;
   profile: Profile | null;
-  hideConflicts: boolean;
+  visibility: MenuVisibility;
 }) {
   const today = detail.today.date;
   const dates = [...new Set(detail.menus.map((menu) => menu.date))];
@@ -97,7 +98,7 @@ function MenuDay({
       ) : (
         <MenuView
           menus={menus.data}
-          hideConflicts={hideConflicts && profile !== null}
+          visibility={profile ? visibility : "all"}
         />
       )}
     </>
@@ -108,11 +109,11 @@ function MenuDay({
 function LocationMenus({
   location,
   profile,
-  hideConflicts,
+  visibility,
 }: {
   location: LocationSummary;
   profile: Profile | null;
-  hideConflicts: boolean;
+  visibility: MenuVisibility;
 }) {
   const detail = useAsync(
     () => api.location(location.id),
@@ -129,11 +130,7 @@ function LocationMenus({
   if (!detail.data)
     return <StateMessage kind="loading">Loading menu…</StateMessage>;
   return (
-    <MenuDay
-      detail={detail.data}
-      profile={profile}
-      hideConflicts={hideConflicts}
-    />
+    <MenuDay detail={detail.data} profile={profile} visibility={visibility} />
   );
 }
 
@@ -142,12 +139,12 @@ function LocationPanel({
   location,
   defaultOpen,
   profile,
-  hideConflicts,
+  visibility,
 }: {
   location: LocationSummary;
   defaultOpen: boolean;
   profile: Profile | null;
-  hideConflicts: boolean;
+  visibility: MenuVisibility;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = `menu-panel-${location.id}`;
@@ -188,7 +185,7 @@ function LocationPanel({
           <LocationMenus
             location={location}
             profile={profile}
-            hideConflicts={hideConflicts}
+            visibility={visibility}
           />
         </div>
       ) : null}
@@ -198,13 +195,15 @@ function LocationPanel({
 
 export function MenusBrowser({
   initialLocationId,
+  initialVisibility,
 }: {
   initialLocationId: number | null;
+  initialVisibility: MenuVisibility;
 }) {
   const locations = useAsync(api.locations, "locations");
   const saved = useSavedProfile();
   const [applyProfile, setApplyProfile] = useState(true);
-  const [hideConflicts, setHideConflicts] = useState(false);
+  const [visibility, setVisibility] = useState(initialVisibility);
 
   const constrained = hasConstraints(saved);
   const profile = applyProfile && constrained ? toRequestProfile(saved) : null;
@@ -220,7 +219,7 @@ export function MenusBrowser({
         location={location}
         defaultOpen={location.id === initialLocationId}
         profile={profile}
-        hideConflicts={hideConflicts}
+        visibility={visibility}
       />
     ));
   }
@@ -249,15 +248,23 @@ export function MenusBrowser({
                     Edit
                   </Link>
                 </p>
-                <label className="checkbox-line">
-                  <input
-                    type="checkbox"
-                    checked={hideConflicts}
-                    onChange={(event) => setHideConflicts(event.target.checked)}
-                  />
-                  Hide items that don’t fit (items that need a check stay
-                  visible)
-                </label>
+                <div className="field">
+                  <label htmlFor="menu-visibility">Show menu items</label>
+                  <select
+                    id="menu-visibility"
+                    className="input"
+                    value={visibility}
+                    onChange={(event) =>
+                      setVisibility(event.target.value as MenuVisibility)
+                    }
+                  >
+                    <option value="all">All items</option>
+                    <option value="without-conflicts">
+                      Hide known conflicts
+                    </option>
+                    <option value="confirmed">Confirmed matches only</option>
+                  </select>
+                </div>
               </>
             ) : null}
           </div>
