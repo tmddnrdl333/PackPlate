@@ -43,7 +43,7 @@ of asking him to join again.
 | Codes | 6 characters with no look-alikes (no 0/O or 1/I/L), case-insensitive. A clash on create draws a new code. |
 | Expiry | 24 hours after creation, checked on every request. An expired or unknown code returns 404. There is no cleanup job. |
 | Cap | 10 members, PackPlate's `MAX_PROFILES`. Joining locks the session row, so two people joining at once can't both take the last place. |
-| Nicknames | Unique per group, ignoring case and spaces. A duplicate returns 409 "That nickname is taken." |
+| Nicknames | Unique per group, ignoring case and leading or trailing spaces, which are trimmed: " sam " matches "Sam", but "Sam K" and "SamK" are different. A duplicate returns 409 "That nickname is taken." |
 | Editing | No accounts. Joining returns a member token, kept with the member id in the browser's localStorage under the group code. Only that token can change that member's restrictions (403 otherwise). Each save sends the full form and replaces all restrictions. |
 | Validation | Restrictions are PackPlate's filter `Profile`, so unknown allergens, diets, or fields are rejected (422) before anything is saved. |
 | Refreshing | The page polls every 5 seconds while the tab is visible, refreshes when it becomes visible again, and stops after a 404. No websockets. |
