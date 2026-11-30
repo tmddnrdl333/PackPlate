@@ -101,8 +101,10 @@ export function EatNow() {
               today’s menus. Check the meal period before heading over.
             </p>
             <div className="row-links">
-              <Link href={`/menus?location=${result.location.id}`}>
-                View menu
+              <Link
+                href={`/menus?location=${result.location.id}${constrained ? "&matches=confirmed" : ""}`}
+              >
+                {constrained ? "View matching menu" : "View menu"}
               </Link>
             </div>
           </div>

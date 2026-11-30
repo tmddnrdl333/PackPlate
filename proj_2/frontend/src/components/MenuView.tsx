@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ALLERGENS, allergenLabel, dietLabel } from "@/lib/diet";
 import { formatNumber } from "@/lib/format";
+import { visibleSizes, type MenuVisibility } from "@/lib/menuVisibility";
 import { splitLabel, stationLabel, stationRank } from "@/lib/stations";
 import { reasonSummary, shortReason } from "@/lib/verdicts";
 import type { ItemResult, MenuItem, MenuSummary, Nutrition } from "@/lib/types";
@@ -78,10 +79,16 @@ function sizeLabel(item: ViewItem, index: number): string {
 // separate item with its own label; `sizes` holds them all. The details show
 // the chosen size; with a profile, the listing opens on the best-fitting size
 // and warns about any size that fits worse.
-function Item({ sizes }: { sizes: ViewItem[] }) {
+function Item({
+  sizes,
+  showSingleSize,
+}: {
+  sizes: readonly ViewItem[];
+  showSingleSize: boolean;
+}) {
   const best = sizes.reduce((b, s, i) => (rank(s) < rank(sizes[b]) ? i : b), 0);
-  const [chosen, setChosen] = useState(best);
-  const item = sizes[chosen];
+  const [chosen, setChosen] = useState<number | null>(null);
+  const item = sizes.find((size) => size.id === chosen) ?? sizes[best];
   const result = item.results?.[0];
   const tone = result ? `item item-${result.verdict}` : "item";
   const possible = possibleAllergens(item);
@@ -95,6 +102,9 @@ function Item({ sizes }: { sizes: ViewItem[] }) {
       <details>
         <summary>
           <span className="item-name">{item.name}</span>
+          {showSingleSize && sizes.length === 1 && item.serving_size ? (
+            <span className="pill">{sizeLabel(item, 0)}</span>
+          ) : null}
           {result ? (
             <VerdictBadge verdict={result.verdict} reasons={result.reasons} />
           ) : null}
@@ -122,8 +132,8 @@ function Item({ sizes }: { sizes: ViewItem[] }) {
                   <input
                     type="radio"
                     name={`size-${sizes[0].id}`}
-                    checked={i === chosen}
-                    onChange={() => setChosen(i)}
+                    checked={s.id === item.id}
+                    onChange={() => setChosen(s.id)}
                   />
                   <span>{sizeLabel(s, i)}</span>
                 </label>
@@ -276,10 +286,10 @@ function defaultMeal(menus: ViewMenu[]): string {
 
 function MenuBody({
   menu,
-  hideConflicts,
+  visibility,
 }: {
   menu: ViewMenu;
-  hideConflicts: boolean;
+  visibility: MenuVisibility;
 }) {
   if (!menu.scraped) {
     return (
@@ -288,33 +298,38 @@ function MenuBody({
       </p>
     );
   }
-  const sections = groupByCourse(menu.items).map(
-    ([course, dishes]): [string, ViewItem[][]] => [
-      course,
-      // With a profile: fits first, then needs a check, then doesn't fit (by
-      // each dish's best size; ties keep NC State's order). A dish is hidden
-      // only when none of its sizes fit.
-      dishes
-        .filter(
-          (sizes) =>
-            !hideConflicts ||
-            sizes.some((s) => s.results?.[0]?.verdict !== "conflicts"),
-        )
-        .sort((a, b) => Math.min(...a.map(rank)) - Math.min(...b.map(rank))),
-    ],
+  const groups = groupByCourse(menu.items);
+  const sections = groups.map(
+    ([course, dishes]) =>
+      [
+        course,
+        // With a profile: fits first, then needs a check, then doesn't fit (by
+        // each dish's best visible size; ties keep NC State's order).
+        dishes
+          .map((sizes) => visibleSizes(sizes, visibility))
+          .filter((sizes) => sizes.length > 0)
+          .sort((a, b) => Math.min(...a.map(rank)) - Math.min(...b.map(rank))),
+      ] as const,
   );
-  const total = groupByCourse(menu.items).reduce(
-    (n, [, dishes]) => n + dishes.length,
-    0,
-  );
-  const hidden = total - sections.reduce((n, [, d]) => n + d.length, 0);
+  const total = groups.reduce((n, [, dishes]) => n + dishes.length, 0);
+  const visibleCount = sections.reduce((n, [, dishes]) => n + dishes.length, 0);
+  if (visibleCount === 0) {
+    return (
+      <StateMessage kind="empty">
+        {visibility === "confirmed"
+          ? "No confirmed matches for your profile in this meal."
+          : "No items match the current filter for this meal."}
+      </StateMessage>
+    );
+  }
+  const hidden = total - visibleCount;
 
   return (
     <>
       {hidden > 0 ? (
         <p className="help">
-          {hidden} item{hidden === 1 ? "" : "s"} hidden because{" "}
-          {hidden === 1 ? "it doesn’t" : "they don’t"} fit your profile.
+          {hidden} {hidden === 1 ? "item hidden" : "items hidden"} by this
+          filter.
         </p>
       ) : null}
       {sections
@@ -330,7 +345,11 @@ function MenuBody({
               {sub ? <h6 className="subcourse-title">{sub}</h6> : null}
               <ul className="item-list">
                 {dishes.map((sizes) => (
-                  <Item key={sizes[0].id} sizes={sizes} />
+                  <Item
+                    key={sizes[0].id}
+                    sizes={sizes}
+                    showSingleSize={visibility === "confirmed"}
+                  />
                 ))}
               </ul>
             </div>
@@ -342,10 +361,10 @@ function MenuBody({
 
 export function MenuView({
   menus,
-  hideConflicts = false,
+  visibility,
 }: {
   menus: ViewMenu[];
-  hideConflicts?: boolean;
+  visibility: MenuVisibility;
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
   // Meals NC State lists with no items aren't shown.
@@ -384,7 +403,7 @@ export function MenuView({
         <h4 className="meal-title">All Day</h4>
       )}
       <section aria-label={mealName(menu.meal)}>
-        <MenuBody menu={menu} hideConflicts={hideConflicts} />
+        <MenuBody menu={menu} visibility={visibility} />
       </section>
     </div>
   );
