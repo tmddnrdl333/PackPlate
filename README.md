@@ -12,7 +12,11 @@
 [![M0 loop 2](https://github.com/tmddnrdl333/PackPlate/actions/workflows/m0_loop2.yml/badge.svg?branch=main)](https://github.com/tmddnrdl333/PackPlate/actions/workflows/m0_loop2.yml?query=branch%3Amain)
 [![DOI (Project 2)](https://zenodo.org/badge/DOI/10.5281/zenodo.23521650.svg)](https://doi.org/10.5281/zenodo.23521650)
 
-<!-- Project 3 teaser video (12-30 s) goes here. -->
+
+
+https://github.com/user-attachments/assets/88534e1f-2bb2-4621-b99f-b574b8a48c8a
+
+
 
 A website that helps NC State students decide where to eat on campus. It puts
 dining hours, menus, and nutrition from every campus dining location in one
