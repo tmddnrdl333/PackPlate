@@ -16,7 +16,10 @@
 
 
 
-**▶ [Watch the 30-second teaser](https://drive.google.com/file/d/1KveMD1-9wYDKfMTeRMpTt3uJH9ZDIaPU/view?usp=sharing)**
+
+https://github.com/user-attachments/assets/083563d4-e11c-43ef-88f0-81d9d601d778
+
+
 
 
 
