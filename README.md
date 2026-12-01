@@ -46,23 +46,25 @@ is ours: **[see the whole delta](https://github.com/tmddnrdl333/PackPlate/compar
 - **Original logic untouched:** M1 calls their group matcher unchanged, and
   a test compares its results with the original endpoint.
 - **Separated delta:** new work lives in new files. Original files only got
-  small, listed changes: router registration, nav links, new DB models, and
-  coordinates added to the location responses. Each milestone's doc lists
-  them.
+  small, listed changes: router registration, nav links, new DB models,
+  coordinates in the location responses, two exports for reuse, a menu view
+  option, and a test fixture reset. Each milestone's doc lists them.
 
 **Old and new tests:**
 
 - **Old:** all **317** of the original team's tests still pass (backend 84,
   ingestion 85, evals 148).
-- **New:** **412** tests:
+- **New:** **502** tests:
 
   | Milestone | New tests |
   |---|---|
   | M0 | 54 eval + 7 frontend |
-  | M1 | 102 backend + 53 frontend |
+  | M1 | 176 backend + 69 frontend |
   | M2 | 106 backend |
   | M3 | 2 backend + 50 frontend |
   | M4 | 38 frontend |
+
+  Full suites: 655 Python and 164 frontend tests, run in CI on every push.
 
 **Run it:** follow [INSTALL.md](INSTALL.md), then run
 `alembic -c db/alembic.ini upgrade head` from `proj_2/`. Project 3 adds
