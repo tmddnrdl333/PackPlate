@@ -34,7 +34,7 @@ a protein goal**, **join a group from their own phones** to find where
 everyone can eat, **see every location on a campus map** sorted by walking
 distance, and ask **"What should I eat now?"** for a one-tap answer.
 
-<!-- Project 3 feature walk-through (2-5 min): link goes here. -->
+**▶ [Watch the Project 3 feature walk-through](https://go.ncsu.edu/zsixubj)**
 
 ## 🧩 Project 3: what we added
 
